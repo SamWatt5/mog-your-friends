@@ -1,52 +1,65 @@
--- Handles task completion requests from the client, applies cooldowns,
--- rolls in any passive grindRate buff from equipped Auras, and updates
--- the player's Mog Score.
+-- Owns Mog Score. Every change goes through addMogScore so tier-ups are
+-- detected in exactly one place, wherever the score came from (tasks,
+-- passive Aura Farming, battle steals, ascension resets).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
-local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
-local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
+local TierConfig = require(ReplicatedStorage.Shared.Config.TierConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local AvatarMorphService = require(script.Parent.Parent.AvatarMorph.AvatarMorphService)
-local LeaderboardService = require(script.Parent.Parent.Leaderboard.LeaderboardService)
 local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
-local BoostService = require(script.Parent.Parent.Currency.BoostService)
+local IncomeService = require(script.Parent.Parent.Farming.IncomeService)
+local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
 
 local MogScoreService = {}
 
--- Losing an Aura Battle sets data.decayUntil and cuts grind rewards until
--- it passes; a decayResistance Aura softens (never reverses) that cut.
-local BASE_DECAY_PENALTY = 0.25
+local ANNOUNCE_FROM_TIER = 5 -- Sigma and up get a server-wide shout-out
+local TASK_CLOUT_INCOME_SHARE = 0.5
 
 local completeTaskRemote = Net.get("CompleteTask")
 local mogScoreUpdatedRemote = Net.get("MogScoreUpdated")
+local taskCompletedRemote = Net.get("TaskCompleted")
+local tierUpRemote = Net.get("TierUp")
 
-local function sumEquippedStat(data, stat: string): number
-	local total = 0
-	for _, auraId in data.equipped do
-		local def = AuraCatalog[auraId]
-		if def and def.effect.stat == stat then
-			local rarity = RarityConfig[def.rarity]
-			total += def.effect.baseValue * rarity.statMultiplier
+function MogScoreService.addMogScore(player: Player, amount: number)
+	local data = PlayerDataStore.get(player)
+	if not data then
+		return
+	end
+
+	local oldTier = TierConfig.getTierIndex(data.mogScore)
+	data.mogScore = math.max(0, data.mogScore + amount)
+	local newTier = TierConfig.getTierIndex(data.mogScore)
+
+	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
+
+	if newTier ~= oldTier then
+		AvatarMorphService.refresh(player)
+	end
+	if newTier > oldTier then
+		local tier = TierConfig.tiers[newTier]
+		tierUpRemote:FireClient(player, tier.name)
+		if newTier >= ANNOUNCE_FROM_TIER then
+			AnnouncementService.announce(
+				("%s just became %s!"):format(player.DisplayName, string.upper(tier.name)),
+				tier.color
+			)
 		end
 	end
-	return total
 end
 
-local function getGrindRateBonus(data): number
-	return sumEquippedStat(data, "grindRate") + BoostService.getBonus(data, "grindRate")
-end
-
-local function getDecayMultiplier(data): number
-	if not data.decayUntil or os.time() >= data.decayUntil then
-		return 1
+-- Resets score without a tier-up celebration (used by Ascend).
+function MogScoreService.setMogScore(player: Player, value: number)
+	local data = PlayerDataStore.get(player)
+	if not data then
+		return
 	end
-	local resistance = sumEquippedStat(data, "decayResistance") + BoostService.getBonus(data, "decayResistance")
-	local penalty = math.clamp(BASE_DECAY_PENALTY * (1 - resistance), 0, BASE_DECAY_PENALTY)
-	return 1 - penalty
+	data.mogScore = value
+	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
+	AvatarMorphService.refresh(player)
 end
 
 function MogScoreService.completeTask(player: Player, taskId: string)
@@ -65,17 +78,19 @@ function MogScoreService.completeTask(player: Player, taskId: string)
 	if lastCompleted and (now - lastCompleted) < def.cooldownSeconds then
 		return false, "on cooldown"
 	end
-
-	local bonus = getGrindRateBonus(data)
-	local reward = def.mogScoreReward * (1 + bonus) * getDecayMultiplier(data)
-
-	data.mogScore += reward
 	data.taskCooldowns[taskId] = now
 
-	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
-	AvatarMorphService.refresh(player)
-	LeaderboardService.updatePlayer(player)
-	CurrencyService.addClout(player, def.cloutReward)
+	local cloutPerSecond, mogPerSecond = IncomeService.getRates(data)
+	local flatMog = def.mogScoreReward
+		* (1 + IncomeService.getGrindBonus(data))
+		* IncomeService.getDecayMultiplier(data)
+		* IncomeService.getMultiplier(data)
+	local mogGain = flatMog + mogPerSecond * def.incomeSeconds
+	local cloutGain = def.cloutReward + cloutPerSecond * def.incomeSeconds * TASK_CLOUT_INCOME_SHARE
+
+	MogScoreService.addMogScore(player, mogGain)
+	CurrencyService.addClout(player, cloutGain)
+	taskCompletedRemote:FireClient(player, taskId, mogGain, cloutGain)
 
 	return true, data.mogScore
 end
@@ -91,5 +106,10 @@ function MogScoreService.getMogScore(player: Player): number
 	local data = PlayerDataStore.get(player)
 	return data and data.mogScore or 0
 end
+
+-- Initial score for the HUD on join (it otherwise only hears changes).
+PlayerDataStore.onLoaded(function(player, data)
+	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
+end)
 
 return MogScoreService

@@ -10,12 +10,17 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local getLeaderboardRemote = Net.get("GetLeaderboard")
 local leaderboardDataRemote = Net.get("LeaderboardData")
 
+local Kit = require(script.Parent.Kit)
+local Panels = require(script.Parent.Panels)
+local Format = require(ReplicatedStorage.Shared.Format)
+
 local LeaderboardPanel = {}
+LeaderboardPanel.NAME = "Leaderboard"
 
 local function buildRow(parent: Instance, rank: number, entry)
 	local row = Instance.new("Frame")
 	row.Name = "Rank" .. rank
-	row.Size = UDim2.new(1, -8, 0, 28)
+	row.Size = UDim2.new(1, -8, 0, 34)
 	row.Parent = parent
 	UITheme.tag(row, UITheme.Tags.Card)
 
@@ -52,56 +57,18 @@ local function buildRow(parent: Instance, rank: number, entry)
 	scoreLabel.TextSize = 14
 	scoreLabel.TextXAlignment = Enum.TextXAlignment.Right
 	scoreLabel.TextColor3 = UITheme.Colors.TextSecondary
-	scoreLabel.Text = tostring(entry.mogScore)
+	scoreLabel.Text = Format.abbreviate(entry.mogScore)
 	scoreLabel.Parent = row
 end
 
-function LeaderboardPanel.init(screenGui: ScreenGui)
-	local toggleButton = Instance.new("TextButton")
-	toggleButton.Name = "LeaderboardToggle"
-	toggleButton.Size = UDim2.new(0, 120, 0, 36)
-	toggleButton.Position = UDim2.new(0, 10, 0, 436)
-	toggleButton.TextSize = 15
-	toggleButton.Text = "Leaderboard"
-	toggleButton.Parent = screenGui
-	UITheme.tag(toggleButton, UITheme.Tags.ToggleButton)
+function LeaderboardPanel.init(_screenGui: ScreenGui)
+	local _, content = Panels.create(LeaderboardPanel.NAME, "Top Moggers", Vector2.new(420, 480), function()
+		getLeaderboardRemote:FireServer()
+	end)
 
-	local panel = Instance.new("Frame")
-	panel.Name = "LeaderboardPanel"
-	panel.Size = UDim2.new(0, 280, 0, 320)
-	panel.Position = UDim2.new(0, 140, 0, 436)
-	panel.Visible = false
-	panel.Parent = screenGui
-	UITheme.tag(panel, UITheme.Tags.Panel)
-
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.Size = UDim2.new(1, 0, 0, 26)
-	title.BackgroundTransparency = 1
-	title.Text = "Top Moggers"
-	title.Parent = panel
-	UITheme.tag(title, UITheme.Tags.Title)
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "List"
-	scroll.Size = UDim2.new(1, 0, 1, -26)
-	scroll.Position = UDim2.new(0, 0, 0, 26)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 6
-	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.Parent = panel
-
-	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 4)
-	padding.PaddingLeft = UDim.new(0, 4)
-	padding.PaddingRight = UDim.new(0, 4)
-	padding.Parent = scroll
-
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 4)
-	layout.Parent = scroll
+	local scroll = Kit.scroll({ Name = "List", Size = UDim2.fromScale(1, 1), Parent = content })
+	Kit.padding(scroll, 4)
+	Kit.list(scroll, 4)
 
 	local function render(entries)
 		for _, child in scroll:GetChildren() do
@@ -113,13 +80,6 @@ function LeaderboardPanel.init(screenGui: ScreenGui)
 			buildRow(scroll, rank, entry)
 		end
 	end
-
-	toggleButton.MouseButton1Click:Connect(function()
-		panel.Visible = not panel.Visible
-		if panel.Visible then
-			getLeaderboardRemote:FireServer()
-		end
-	end)
 
 	leaderboardDataRemote.OnClientEvent:Connect(render)
 end

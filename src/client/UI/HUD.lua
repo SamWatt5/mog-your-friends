@@ -1,69 +1,151 @@
--- Always-visible top bar: live Mog Score + tier name, plus Clout balance.
--- Tier is computed from TierConfig so thresholds live in one shared place.
+-- Top-center stat cluster, simulator style: a big Clout counter with its
+-- live "+X/s" farm rate, and the Mog Score with tier name and a progress
+-- bar to the next tier. Numbers count up smoothly instead of snapping,
+-- which makes passive income feel alive.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
-local Net = require(ReplicatedStorage.Shared.Net)
 local TierConfig = require(ReplicatedStorage.Shared.Config.TierConfig)
+local Format = require(ReplicatedStorage.Shared.Format)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
-local mogScoreUpdatedRemote = Net.get("MogScoreUpdated")
-local cloutUpdatedRemote = Net.get("CloutUpdated")
+local State = require(script.Parent.Parent.State)
+local Kit = require(script.Parent.Kit)
 
 local HUD = {}
 
+-- Exposed so floating "+N" numbers can fly toward the counters.
+HUD.cloutAnchor = nil :: GuiObject?
+HUD.mogAnchor = nil :: GuiObject?
+
+local function statCard(parent: Instance, order: number, accent: Color3, icon: string): (Frame, TextLabel, TextLabel)
+	local card = Kit.new("Frame", {
+		Size = UDim2.fromOffset(250, 64),
+		LayoutOrder = order,
+		Parent = parent,
+	}, UITheme.Tags.Panel)
+	Kit.stroke(card, accent, 2, 0.2)
+
+	local iconLabel = Kit.label({
+		Size = UDim2.fromOffset(48, 48),
+		Position = UDim2.fromOffset(8, 8),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = accent,
+		Text = icon,
+		TextSize = 26,
+		Font = Enum.Font.GothamBlack,
+		TextColor3 = UITheme.Colors.Background,
+		Parent = card,
+	})
+	Kit.corner(iconLabel, 12)
+
+	local value = Kit.label({
+		Name = "Value",
+		Size = UDim2.new(1, -70, 0, 34),
+		Position = UDim2.fromOffset(64, 4),
+		Text = "0",
+		TextSize = 28,
+		Font = Enum.Font.GothamBlack,
+		TextColor3 = accent,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = card,
+	})
+	local sub = Kit.label({
+		Name = "Sub",
+		Size = UDim2.new(1, -70, 0, 20),
+		Position = UDim2.fromOffset(64, 38),
+		Text = "",
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = UITheme.Colors.TextSecondary,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = card,
+	})
+	return card, value, sub
+end
+
 function HUD.init(screenGui: ScreenGui)
-	local bar = Instance.new("Frame")
-	bar.Name = "HUD"
-	bar.Size = UDim2.new(1, 0, 0, 50)
-	bar.Position = UDim2.new(0, 0, 0, 0)
-	bar.BackgroundColor3 = UITheme.Colors.Background
-	bar.BackgroundTransparency = 0.08
-	bar.BorderSizePixel = 0
-	bar.Parent = screenGui
+	local row = Kit.new("Frame", {
+		Name = "HUD",
+		Size = UDim2.fromOffset(520, 64),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 10),
+		BackgroundTransparency = 1,
+		Parent = screenGui,
+	})
+	local layout = Kit.list(row, 12, true)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
-	local accentStrip = Instance.new("Frame")
-	accentStrip.Name = "AccentStrip"
-	accentStrip.Size = UDim2.new(1, 0, 0, 2)
-	accentStrip.Position = UDim2.new(0, 0, 1, -2)
-	accentStrip.BackgroundColor3 = UITheme.Colors.Violet
-	accentStrip.BorderSizePixel = 0
-	accentStrip.Parent = bar
+	local cloutCard, cloutValue, cloutSub = statCard(row, 1, UITheme.Colors.Gold, "$")
+	local mogCard, mogValue, mogSub = statCard(row, 2, UITheme.Colors.Magenta, "M")
+	HUD.cloutAnchor = cloutCard
+	HUD.mogAnchor = mogCard
 
-	local gradient = Instance.new("UIGradient")
-	gradient.Color = ColorSequence.new(UITheme.Colors.Violet, UITheme.Colors.Magenta)
-	gradient.Parent = accentStrip
+	-- Progress to next tier, along the bottom edge of the Mog card.
+	local _, setProgress = Kit.progressBar({
+		Size = UDim2.new(1, -16, 0, 5),
+		Position = UDim2.new(0, 8, 1, -9),
+		Parent = mogCard,
+	}, UITheme.Colors.Magenta)
 
-	local label = Instance.new("TextLabel")
-	label.Name = "ScoreLabel"
-	label.Size = UDim2.new(1, -220, 1, 0)
-	label.Position = UDim2.new(0, 16, 0, 0)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 20
-	label.TextColor3 = UITheme.Colors.TextPrimary
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = ("Mog Score: 0 (%s)"):format(TierConfig.getTierName(0))
-	label.Parent = bar
+	-- Smooth count-up: displayed values chase the real ones every frame.
+	local shownClout, targetClout = 0, 0
+	local shownMog, targetMog = 0, 0
+	local lastTierIndex = nil
 
-	local cloutLabel = Instance.new("TextLabel")
-	cloutLabel.Name = "CloutLabel"
-	cloutLabel.Size = UDim2.new(0, 170, 1, 0)
-	cloutLabel.Position = UDim2.new(1, -186, 0, 0)
-	cloutLabel.BackgroundTransparency = 1
-	cloutLabel.Font = Enum.Font.GothamBold
-	cloutLabel.TextSize = 20
-	cloutLabel.TextColor3 = UITheme.Colors.Gold
-	cloutLabel.TextXAlignment = Enum.TextXAlignment.Right
-	cloutLabel.Text = "Clout: 0"
-	cloutLabel.Parent = bar
-
-	mogScoreUpdatedRemote.OnClientEvent:Connect(function(mogScore: number)
-		label.Text = ("Mog Score: %d (%s)"):format(math.floor(mogScore), TierConfig.getTierName(mogScore))
+	RunService.RenderStepped:Connect(function(dt)
+		local alpha = math.clamp(dt * 8, 0, 1)
+		shownClout += (targetClout - shownClout) * alpha
+		shownMog += (targetMog - shownMog) * alpha
+		if math.abs(targetClout - shownClout) < 0.5 then
+			shownClout = targetClout
+		end
+		if math.abs(targetMog - shownMog) < 0.5 then
+			shownMog = targetMog
+		end
+		cloutValue.Text = Format.abbreviate(math.floor(shownClout))
+		mogValue.Text = Format.abbreviate(math.floor(shownMog))
 	end)
 
-	cloutUpdatedRemote.OnClientEvent:Connect(function(clout: number)
-		cloutLabel.Text = ("Clout: %d"):format(math.floor(clout))
+	State.observe("clout", function(clout)
+		targetClout = clout
+	end)
+
+	State.observe("mogScore", function(mogScore)
+		targetMog = mogScore
+		local tierIndex = TierConfig.getTierIndex(mogScore)
+		local tier = TierConfig.tiers[tierIndex]
+		local nextThreshold = TierConfig.getNextThreshold(mogScore)
+		if nextThreshold then
+			setProgress((mogScore - tier.minScore) / (nextThreshold - tier.minScore))
+			mogSub.Text = ("%s  ·  next %s"):format(tier.name, Format.abbreviate(nextThreshold))
+		else
+			setProgress(1)
+			mogSub.Text = tier.name .. "  ·  MAX — Ascend!"
+		end
+		mogSub.TextColor3 = tier.color
+		if lastTierIndex and tierIndex ~= lastTierIndex then
+			Kit.pop(mogCard, 1.25)
+		end
+		lastTierIndex = tierIndex
+	end)
+
+	State.observe("income", function(income)
+		local text = ("+%s/s"):format(Format.abbreviate(income.clout))
+		if income.multiplier and income.multiplier > 1.001 then
+			text ..= ("  (x%.2f)"):format(income.multiplier)
+		end
+		cloutSub.Text = text
+	end)
+
+	-- Subtle pulse each time passive income lands, so it feels like money printing.
+	local lastClout = nil
+	State.observe("clout", function(clout)
+		if lastClout and clout > lastClout then
+			Kit.pop(cloutCard, 0.96)
+		end
+		lastClout = clout
 	end)
 end
 

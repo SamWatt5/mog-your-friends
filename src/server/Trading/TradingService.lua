@@ -13,9 +13,12 @@ local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
-local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
+local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+local PurchasePolicy = require(script.Parent.Parent.Monetization.PurchasePolicy)
+local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
+local InventoryService = require(script.Parent.Parent.AuraGacha.InventoryService)
 
 local TradingService = {}
 
@@ -97,20 +100,31 @@ local function countOf(list: { string }, id: string): number
 	return n
 end
 
--- Verifies the offering player still owns at least as many of each
--- offered Aura as they're putting up (guards against double-offering
--- the same copy, or offering something equipped/traded away mid-session).
+-- Verifies the offering player still owns at least as many unequipped
+-- copies of each offered Aura as they're putting up (guards against
+-- double-offering the same copy, trading away an equipped Aura, or
+-- something traded away mid-session).
 local function offerIsValid(data, offer: { string }): boolean
 	local needed: { [string]: number } = {}
 	for _, id in offer do
 		needed[id] = (needed[id] or 0) + 1
 	end
 	for id, count in needed do
-		if countOf(data.inventory, id) < count then
+		if countOf(data.inventory, id) - countOf(data.equipped, id) < count then
 			return false
 		end
 	end
 	return true
+end
+
+-- Auras come from capsules bought with Robux-purchasable Clout, so they're
+-- paid items: trading needs IsPaidItemTradingAllowed for both sides.
+local function tradingAllowed(player: Player): boolean
+	if PurchasePolicy.get(player).paidItemTradingAllowed then
+		return true
+	end
+	AnnouncementService.notify(player, "Trading isn't available in your region.", "error")
+	return false
 end
 
 local function broadcastOffers(session: TradeSession)
@@ -168,6 +182,8 @@ local function executeTrade(session: TradeSession)
 	consumeTradeCount(b)
 
 	endSession(session, "success")
+	InventoryService.sendInventory(a)
+	InventoryService.sendInventory(b)
 end
 
 local function newSession(a: Player, b: Player)
@@ -192,7 +208,15 @@ requestTradeRemote.OnServerEvent:Connect(function(player, targetUserId)
 	if activeSessions[player.UserId] or activeSessions[target.UserId] then
 		return
 	end
+	if not tradingAllowed(player) then
+		return
+	end
+	if not PurchasePolicy.get(target).paidItemTradingAllowed then
+		AnnouncementService.notify(player, "That player can't trade.", "error")
+		return
+	end
 	if not canStartTrade(player) then
+		AnnouncementService.notify(player, "Daily trade limit reached.", "error")
 		return
 	end
 
@@ -221,7 +245,7 @@ setTradeOfferRemote.OnServerEvent:Connect(function(player, auraIds)
 	local data = PlayerDataStore.get(player)
 	local cleaned = {}
 	for _, id in auraIds do
-		if type(id) == "string" and AuraCatalog[id] then
+		if AuraUtil.isValid(id) then
 			table.insert(cleaned, id)
 		end
 	end

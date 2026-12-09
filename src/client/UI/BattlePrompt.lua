@@ -73,13 +73,23 @@ function BattlePrompt.init(screenGui: ScreenGui)
 		inputConnection = UserInputService.InputBegan:Connect(hideFlash)
 	end)
 
-	battleResultRemote.OnClientEvent:Connect(function(winnerUserId: number, loserUserId: number)
+	battleResultRemote.OnClientEvent:Connect(function(winnerUserId: number, loserUserId: number, stolen: number?)
 		hideFlash()
 
 		local winner = Players:GetPlayerByUserId(winnerUserId)
 		local loser = Players:GetPlayerByUserId(loserUserId)
+		local me = Players.LocalPlayer.UserId
 
-		banner.Text = ("%s mogged %s!"):format(winner and winner.Name or "Unknown", loser and loser.Name or "Unknown")
+		if winnerUserId == me then
+			banner.TextColor3 = UITheme.Colors.Success
+			banner.Text = ("YOU MOGGED %s! +%d Mog"):format(loser and loser.DisplayName or "them", stolen or 0)
+		elseif loserUserId == me then
+			banner.TextColor3 = UITheme.Colors.Danger
+			banner.Text = ("%s mogged you... -%d Mog"):format(winner and winner.DisplayName or "They", stolen or 0)
+		else
+			banner.TextColor3 = UITheme.Colors.TextPrimary
+			banner.Text = ("%s mogged %s!"):format(winner and winner.Name or "Unknown", loser and loser.Name or "Unknown")
+		end
 		banner.Visible = true
 
 		task.delay(RESULT_BANNER_SECONDS, function()

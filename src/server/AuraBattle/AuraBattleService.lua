@@ -11,11 +11,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
-local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
-local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
+local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local BoostService = require(script.Parent.Parent.Currency.BoostService)
+local BattleRewards = require(script.Parent.BattleRewards)
 
 local AuraBattleService = {}
 
@@ -28,20 +28,13 @@ local requestBattleRemote = Net.get("RequestBattle")
 local battleGoRemote = Net.get("BattleGo")
 local battleReactRemote = Net.get("BattleReact")
 local battleResultRemote = Net.get("BattleResult")
+local battleInviteRemote = Net.get("BattleInvite")
 
 local pendingInvites: { [number]: Player } = {} -- [targetUserId] = challenger
 local activeBattles: { [number]: { opponent: number, awaiting: boolean } } = {}
 
 local function getHitWindowBonus(data): number
-	local bonus = 0
-	for _, auraId in data.equipped do
-		local def = AuraCatalog[auraId]
-		if def and def.effect.stat == "battleHitWindow" then
-			local rarity = RarityConfig[def.rarity]
-			bonus += def.effect.baseValue * rarity.statMultiplier
-		end
-	end
-	return bonus + BoostService.getBonus(data, "battleHitWindow")
+	return AuraUtil.sumStat(data.equipped, "battleHitWindow") + BoostService.getBonus(data, "battleHitWindow")
 end
 
 local function applyLossDebuff(player: Player)
@@ -107,8 +100,9 @@ local function runDuel(playerA: Player, playerB: Player)
 
 		if winner and loser then
 			applyLossDebuff(loser)
-			battleResultRemote:FireClient(playerA, winner.UserId, loser.UserId)
-			battleResultRemote:FireClient(playerB, winner.UserId, loser.UserId)
+			local stolen = BattleRewards.settle(winner, loser)
+			battleResultRemote:FireClient(playerA, winner.UserId, loser.UserId, stolen)
+			battleResultRemote:FireClient(playerB, winner.UserId, loser.UserId, stolen)
 		end
 
 		activeBattles[playerA.UserId] = nil
@@ -158,6 +152,7 @@ function AuraBattleService.requestBattle(challenger: Player, target: Player)
 	end
 
 	pendingInvites[target.UserId] = challenger
+	battleInviteRemote:FireClient(target, challenger.UserId, "stare")
 	return true, "invite sent"
 end
 

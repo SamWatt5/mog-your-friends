@@ -15,8 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local Net = require(ReplicatedStorage.Shared.Net)
-local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
-local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
+local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local tradeInviteRemote = Net.get("TradeInvite")
@@ -204,16 +203,14 @@ function TradingPanel.init(screenGui: ScreenGui)
 
 	local function renderInventory()
 		for _, child in inventoryScroll:GetChildren() do
-			if child:IsA("Frame") then
+			if child:IsA("GuiObject") then
 				child:Destroy()
 			end
 		end
 
 		local offeredCounts = groupCounts(myOffer)
 		for auraId, ownedCount in groupCounts(fullInventory) do
-			local def = AuraCatalog[auraId]
-			if def then
-				local rarityInfo = RarityConfig[def.rarity]
+			if AuraUtil.isValid(auraId) then
 				local offeredCount = offeredCounts[auraId] or 0
 
 				local row = Instance.new("TextButton")
@@ -222,8 +219,8 @@ function TradingPanel.init(screenGui: ScreenGui)
 				row.Font = Enum.Font.Gotham
 				row.TextSize = 13
 				row.TextXAlignment = Enum.TextXAlignment.Left
-				row.TextColor3 = rarityInfo and rarityInfo.color or UITheme.Colors.TextPrimary
-				row.Text = ("  %s x%d (offering %d)"):format(def.name, ownedCount, offeredCount)
+				row.TextColor3 = AuraUtil.rarityColor(auraId)
+				row.Text = ("  %s x%d (offering %d)"):format(AuraUtil.displayName(auraId), ownedCount, offeredCount)
 				row.ZIndex = 57
 				row.Parent = inventoryScroll
 				row.Active = not myLocked
@@ -252,9 +249,7 @@ function TradingPanel.init(screenGui: ScreenGui)
 		end
 
 		for auraId, count in groupCounts(theirOffer) do
-			local def = AuraCatalog[auraId]
-			if def then
-				local rarityInfo = RarityConfig[def.rarity]
+			if AuraUtil.isValid(auraId) then
 				local row = Instance.new("Frame")
 				row.Size = UDim2.new(1, -8, 0, 28)
 				row.ZIndex = 57
@@ -268,8 +263,8 @@ function TradingPanel.init(screenGui: ScreenGui)
 				label.Font = Enum.Font.Gotham
 				label.TextSize = 13
 				label.TextXAlignment = Enum.TextXAlignment.Left
-				label.TextColor3 = rarityInfo and rarityInfo.color or UITheme.Colors.TextPrimary
-				label.Text = ("%s x%d"):format(def.name, count)
+				label.TextColor3 = AuraUtil.rarityColor(auraId)
+				label.Text = ("%s x%d"):format(AuraUtil.displayName(auraId), count)
 				label.ZIndex = 58
 				label.Parent = row
 			end
@@ -328,8 +323,16 @@ function TradingPanel.init(screenGui: ScreenGui)
 		)
 	end)
 
-	inventoryDataRemote.OnClientEvent:Connect(function(inventory)
-		fullInventory = inventory
+	-- Only unequipped copies are tradeable (the server enforces the same).
+	inventoryDataRemote.OnClientEvent:Connect(function(payload)
+		local tradeable = table.clone(payload.inventory)
+		for _, itemId in payload.equipped do
+			local index = table.find(tradeable, itemId)
+			if index then
+				table.remove(tradeable, index)
+			end
+		end
+		fullInventory = tradeable
 		if panel.Visible then
 			renderInventory()
 		end

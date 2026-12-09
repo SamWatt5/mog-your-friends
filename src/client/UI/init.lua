@@ -1,22 +1,33 @@
--- Builds the one shared ScreenGui and wires up every UI panel module.
+-- Builds the one shared ScreenGui and wires up every UI piece.
 -- Named init.lua (ModuleScript), not init.client.lua, so this folder can
 -- actually be `require`d from client/init.client.lua -- require() only
--- accepts ModuleScripts, and Rojo's init.client.lua convention would make
--- this whole folder a LocalScript instead, which require() can't touch.
+-- accepts ModuleScripts.
+--
+-- Layout (simulator style):
+--   top-center    HUD (Clout + income/s, Mog Score + tier progress)
+--   left          Menu buttons -> centered modal Panels (one open at a time)
+--   bottom-center TaskBar (grind tasks)
+--   right         toasts; top-center slide-in banner for server shout-outs
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
+local Panels = require(script.Panels)
+local Effects = require(script.Effects)
+local Menu = require(script.Menu)
 local HUD = require(script.HUD)
-local TaskPanel = require(script.TaskPanel)
-local GachaPanel = require(script.GachaPanel)
+local TaskBar = require(script.TaskBar)
+local HatchReveal = require(script.HatchReveal)
+local CapsulePanel = require(script.CapsulePanel)
 local InventoryPanel = require(script.InventoryPanel)
-local BattlePrompt = require(script.BattlePrompt)
-local LeaderboardPanel = require(script.LeaderboardPanel)
-local TradingPanel = require(script.TradingPanel)
+local RewardsPanel = require(script.RewardsPanel)
+local AscendPanel = require(script.AscendPanel)
 local ShopPanel = require(script.ShopPanel)
+local LeaderboardPanel = require(script.LeaderboardPanel)
+local BattlePrompt = require(script.BattlePrompt)
+local TradingPanel = require(script.TradingPanel)
 
 local UI = {}
 
@@ -27,17 +38,41 @@ function UI.init()
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "MogUI"
 	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true -- AbsolutePosition and offsets share one space (floating numbers)
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 	UITheme.apply(screenGui)
 
+	Panels.init(screenGui)
+	Effects.init(screenGui)
 	HUD.init(screenGui)
-	TaskPanel.init(screenGui)
-	GachaPanel.init(screenGui)
+	TaskBar.init(screenGui)
+
+	CapsulePanel.init(screenGui)
 	InventoryPanel.init(screenGui)
-	BattlePrompt.init(screenGui)
-	LeaderboardPanel.init(screenGui)
-	TradingPanel.init(screenGui)
+	RewardsPanel.init(screenGui)
+	AscendPanel.init(screenGui)
 	ShopPanel.init(screenGui)
+	LeaderboardPanel.init(screenGui)
+
+	Menu.init(screenGui, {
+		{ panel = CapsulePanel.NAME, icon = "💊", label = "Capsules", color = UITheme.Colors.Magenta },
+		{ panel = InventoryPanel.NAME, icon = "✨", label = "Auras", color = UITheme.Colors.Violet },
+		{ panel = RewardsPanel.NAME, icon = "🎁", label = "Rewards", color = UITheme.Colors.Success },
+		{ panel = AscendPanel.NAME, icon = "▲", label = "Ascend", color = UITheme.Colors.Gold },
+		{ panel = ShopPanel.NAME, icon = "$", label = "Shop", color = UITheme.Colors.Gold },
+		{ panel = LeaderboardPanel.NAME, icon = "🏆", label = "Top", color = UITheme.Colors.TextPrimary },
+	})
+	RewardsPanel.onClaimableChanged(function(claimable)
+		Menu.setBadge(RewardsPanel.NAME, claimable)
+	end)
+	AscendPanel.onReadyChanged(function(ready)
+		Menu.setBadge(AscendPanel.NAME, ready)
+	end)
+
+	HatchReveal.init(screenGui)
+	BattlePrompt.init(screenGui)
+	TradingPanel.init(screenGui)
 end
 
 UI.init()

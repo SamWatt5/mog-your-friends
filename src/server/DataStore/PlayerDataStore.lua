@@ -14,16 +14,23 @@ local PlayerDataStore = {}
 
 local DEFAULT_DATA = {
 	mogScore = 0,
-	clout = 0, -- spendable currency: see Currency/CurrencyService.lua
+	clout = 100, -- enough for a couple of Chopped Capsules: first hatch is instant
 	activeBoosts = {}, -- list of { boostId, expiresAt }, see Currency/BoostService.lua
 	processedPurchaseIds = {}, -- recent Robux receipt ids, see Monetization/ReceiptService.lua
 	taskCooldowns = {}, -- [taskId] = unix timestamp last completed
-	inventory = {}, -- list of Aura ids owned
-	equipped = {}, -- up to 3 Aura ids
-	pityCounters = { Premium = 0, Standard = 0 },
+	inventory = {}, -- list of Aura item ids owned (see shared/AuraUtil.lua)
+	equipped = {}, -- equipped Aura item ids, capped by InventoryService.getMaxEquipped
+	pityCounters = {}, -- [capsuleId] = opens since last pity-floor-or-better drop
+	discovered = {}, -- [baseAuraId] = true, for the Aura Index
+	ascensions = 0,
+	capsulesOpened = 0,
+	dailyStreak = 0,
+	lastDailyDay = 0, -- os.time() // 86400 of the last claimed daily reward
+	lastOnline = 0, -- unix time of the last save, for offline earnings
 }
 
 local cache: { [number]: typeof(DEFAULT_DATA) } = {}
+local loadedCallbacks: { (Player, typeof(DEFAULT_DATA)) -> () } = {}
 
 local function deepCopy(tbl)
 	local copy = {}
@@ -31,6 +38,17 @@ local function deepCopy(tbl)
 		copy[k] = (type(v) == "table") and deepCopy(v) or v
 	end
 	return copy
+end
+
+-- Older saves predate newer fields; fill anything missing from defaults
+-- so services never have to nil-check a field that's in DEFAULT_DATA.
+local function reconcile(data)
+	for key, value in pairs(DEFAULT_DATA) do
+		if data[key] == nil then
+			data[key] = (type(value) == "table") and deepCopy(value) or value
+		end
+	end
+	return data
 end
 
 local function attempt(fn)
@@ -44,19 +62,45 @@ local function attempt(fn)
 	return false, nil
 end
 
+local function keyFor(player: Player): string
+	return "Player_" .. player.UserId
+end
+
 function PlayerDataStore.load(player: Player)
-	local key = "Player_" .. player.UserId
 	local ok, data = attempt(function()
-		return store:GetAsync(key)
+		return store:GetAsync(keyFor(player))
 	end)
 
-	if ok and data then
-		cache[player.UserId] = data
+	if ok and type(data) == "table" then
+		cache[player.UserId] = reconcile(data)
 	else
 		cache[player.UserId] = deepCopy(DEFAULT_DATA)
 	end
 
-	return cache[player.UserId]
+	-- The player may have left while GetAsync was yielding.
+	if player.Parent ~= Players then
+		cache[player.UserId] = nil
+		return nil
+	end
+
+	local loaded = cache[player.UserId]
+	for _, callback in loadedCallbacks do
+		task.spawn(callback, player, loaded)
+	end
+	return loaded
+end
+
+-- Runs callback once per player as soon as their data is loaded --
+-- including players whose data loaded before this was registered, so
+-- module require order doesn't matter.
+function PlayerDataStore.onLoaded(callback: (Player, typeof(DEFAULT_DATA)) -> ())
+	table.insert(loadedCallbacks, callback)
+	for _, player in Players:GetPlayers() do
+		local data = cache[player.UserId]
+		if data then
+			task.spawn(callback, player, data)
+		end
+	end
 end
 
 function PlayerDataStore.get(player: Player)
@@ -69,9 +113,9 @@ function PlayerDataStore.save(player: Player)
 		return
 	end
 
-	local key = "Player_" .. player.UserId
+	data.lastOnline = os.time()
 	attempt(function()
-		store:SetAsync(key, data)
+		store:SetAsync(keyFor(player), data, { player.UserId })
 	end)
 end
 
@@ -88,7 +132,7 @@ end)
 -- connects -- e.g. Studio's Play Solo test player can already exist
 -- before server scripts finish running -- so load for anyone already here.
 for _, player in Players:GetPlayers() do
-	PlayerDataStore.load(player)
+	task.spawn(PlayerDataStore.load, player)
 end
 
 Players.PlayerRemoving:Connect(function(player)
@@ -106,8 +150,9 @@ end)
 
 game:BindToClose(function()
 	for _, player in Players:GetPlayers() do
-		PlayerDataStore.save(player)
+		task.spawn(PlayerDataStore.save, player)
 	end
+	task.wait(3)
 end)
 
 return PlayerDataStore

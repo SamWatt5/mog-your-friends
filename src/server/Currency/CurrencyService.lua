@@ -3,7 +3,6 @@
 -- capsules and boosts, or bought directly with Robux via CloutPackConfig.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Players = game:GetService("Players")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local CloutPackConfig = require(ReplicatedStorage.Shared.Config.CloutPackConfig)
@@ -51,28 +50,7 @@ for _, pack in CloutPackConfig do
 	end
 end
 
--- HUD needs an initial balance on join, not just after the next change;
--- data may not be loaded yet the instant PlayerAdded fires (same race
--- AvatarMorphService guards against), so retry briefly.
-local function sendInitialBalance(player: Player)
-	task.defer(function()
-		for _ = 1, 5 do
-			local data = PlayerDataStore.get(player)
-			if data then
-				fireUpdate(player, data)
-				return
-			end
-			task.wait(0.5)
-		end
-	end)
-end
-
-Players.PlayerAdded:Connect(sendInitialBalance)
-
--- PlayerAdded never fires for a player already in the game when this
--- connects (e.g. Studio's Play Solo test player), so cover that case too.
-for _, player in Players:GetPlayers() do
-	sendInitialBalance(player)
-end
+-- HUD needs an initial balance on join, not just after the next change.
+PlayerDataStore.onLoaded(fireUpdate)
 
 return CurrencyService

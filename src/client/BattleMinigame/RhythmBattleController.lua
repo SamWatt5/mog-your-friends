@@ -197,16 +197,18 @@ rhythmGoRemote.OnClientEvent:Connect(function()
 	end)
 end)
 
-rhythmResultRemote.OnClientEvent:Connect(function(scoreA, scoreB, winnerUserId)
+-- Server sends this client's own score first.
+rhythmResultRemote.OnClientEvent:Connect(function(myScore, theirScore, winnerUserId, stolen)
 	local winnerText
-	if winnerUserId then
-		local winner = Players:GetPlayerByUserId(winnerUserId)
-		winnerText = (winner and winner.Name or "Unknown") .. " wins"
-	else
+	if not winnerUserId then
 		winnerText = "It's a tie"
+	elseif winnerUserId == Players.LocalPlayer.UserId then
+		winnerText = ("YOU MOGGED THEM! +%d Mog"):format(stolen or 0)
+	else
+		winnerText = ("You got mogged... -%d Mog"):format(stolen or 0)
 	end
 
-	resultBanner.Text = ("%s! (%.0f - %.0f)"):format(winnerText, scoreA, scoreB)
+	resultBanner.Text = ("%s (You %.0f - %.0f Them)"):format(winnerText, myScore, theirScore)
 	resultBanner.Visible = true
 
 	task.delay(RESULT_BANNER_SECONDS, function()

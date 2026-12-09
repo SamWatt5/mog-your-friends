@@ -1,178 +1,171 @@
--- Shop: Robux-purchasable Clout packs, plus boosts buyable with either
--- Clout (BuyBoost remote) or, where set, directly with Robux via
--- MarketplaceService:PromptProductPurchase. Active boosts and their
--- remaining time render from "BoostsUpdated" so this never needs to
--- track expiry itself, matching InventoryPanel's "always re-render from
--- server-pushed state" convention.
+-- Shop: timed boosts (Clout, or Robux where set) and Robux Clout packs.
+-- Every Robux prompt goes through the server's PromptProduct remote so
+-- policy checks can't be skipped; Clout packs are hidden entirely where
+-- paid random items are restricted (see PurchasePolicy on the server).
 
-local Players = game:GetService("Players")
-local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Format = require(ReplicatedStorage.Shared.Format)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local CloutPackConfig = require(ReplicatedStorage.Shared.Config.CloutPackConfig)
 local BoostConfig = require(ReplicatedStorage.Shared.Config.BoostConfig)
-local UITheme = require(ReplicatedStorage.Shared.UITheme)
+
+local State = require(script.Parent.Parent.State)
+local Kit = require(script.Parent.Kit)
+local Panels = require(script.Parent.Panels)
 
 local buyBoostRemote = Net.get("BuyBoost")
-local boostsUpdatedRemote = Net.get("BoostsUpdated")
-
-local localPlayer = Players.LocalPlayer
+local promptProductRemote = Net.get("PromptProduct")
 
 local ShopPanel = {}
+ShopPanel.NAME = "Shop"
 
-local function buildSectionLabel(parent: Instance, text: string)
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -8, 0, 20)
-	label.BackgroundTransparency = 1
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = text
-	label.Parent = parent
-	UITheme.tag(label, UITheme.Tags.SectionLabel)
-end
+local BOOST_ICONS = {
+	grind_boost = "💪",
+	luck_boost = "🍀",
+	battle_boost = "⚔️",
+	decay_shield = "🛡️",
+}
 
-local function buildRow(parent: Instance, name: string, buttons: { { text: string, onClick: () -> () } })
-	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -8, 0, 32)
-	row.Parent = parent
-	UITheme.tag(row, UITheme.Tags.Card)
-
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(1, -90 * #buttons - 8, 1, 0)
-	nameLabel.Position = UDim2.new(0, 8, 0, 0)
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.Font = Enum.Font.Gotham
-	nameLabel.TextSize = 13
-	nameLabel.TextWrapped = true
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.TextColor3 = UITheme.Colors.TextPrimary
-	nameLabel.Text = name
-	nameLabel.Parent = row
-
-	for i, btn in buttons do
-		local button = Instance.new("TextButton")
-		button.Size = UDim2.new(0, 80, 0, 24)
-		button.Position = UDim2.new(1, -84 * (#buttons - i + 1), 0.5, -12)
-		button.TextSize = 12
-		button.Text = btn.text
-		button.Parent = row
-		UITheme.tag(button, UITheme.Tags.PrimaryButton)
-
-		button.MouseButton1Click:Connect(btn.onClick)
+local function sortedValues(dict)
+	local list = {}
+	for _, value in dict do
+		table.insert(list, value)
 	end
+	return list
 end
 
-function ShopPanel.init(screenGui: ScreenGui)
-	local toggleButton = Instance.new("TextButton")
-	toggleButton.Name = "ShopToggle"
-	toggleButton.Size = UDim2.new(0, 120, 0, 36)
-	toggleButton.Position = UDim2.new(0, 10, 0, 482)
-	toggleButton.TextSize = 15
-	toggleButton.Text = "Shop"
-	toggleButton.Parent = screenGui
-	UITheme.tag(toggleButton, UITheme.Tags.ToggleButton)
+function ShopPanel.init(_screenGui: ScreenGui)
+	local _, content = Panels.create(ShopPanel.NAME, "Shop", Vector2.new(560, 520))
 
-	local panel = Instance.new("Frame")
-	panel.Name = "ShopPanel"
-	panel.Size = UDim2.new(0, 320, 0, 420)
-	panel.Position = UDim2.new(0, 140, 0, 482)
-	panel.Visible = false
-	panel.Parent = screenGui
-	UITheme.tag(panel, UITheme.Tags.Panel)
+	local scroll = Kit.scroll({ Size = UDim2.fromScale(1, 1), Parent = content })
+	Kit.padding(scroll, 4)
+	Kit.list(scroll, 8)
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, 0, 0, 26)
-	title.BackgroundTransparency = 1
-	title.Text = "Shop"
-	title.Parent = panel
-	UITheme.tag(title, UITheme.Tags.Title)
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, 0, 1, -26)
-	scroll.Position = UDim2.new(0, 0, 0, 26)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 6
-	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.Parent = panel
-
-	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 4)
-	padding.PaddingLeft = UDim.new(0, 4)
-	padding.PaddingRight = UDim.new(0, 4)
-	padding.Parent = scroll
-
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 4)
-	layout.Parent = scroll
-
-	buildSectionLabel(scroll, "Clout Packs (Robux)")
-	for _, pack in CloutPackConfig do
-		buildRow(scroll, ("%s (+%d Clout)"):format(pack.name, pack.cloutAmount), {
-			{
-				text = "Buy",
-				onClick = function()
-					if pack.robuxProductId ~= 0 then
-						MarketplaceService:PromptProductPurchase(localPlayer, pack.robuxProductId)
-					end
-				end,
-			},
+	local function section(text: string, order: number): TextLabel
+		return Kit.label({
+			Size = UDim2.new(1, -8, 0, 24),
+			LayoutOrder = order,
+			Text = text,
+			TextSize = 14,
+			Font = Enum.Font.GothamBlack,
+			TextColor3 = UITheme.Colors.Gold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = scroll,
 		})
 	end
 
-	buildSectionLabel(scroll, "Boosts")
-	local boostStatusLabels: { [string]: TextLabel } = {}
-
-	for _, boost in BoostConfig do
-		local buttons = {
-			{
-				text = ("%d Clout"):format(boost.cloutCost),
-				onClick = function()
-					buyBoostRemote:FireServer(boost.id)
-				end,
-			},
-		}
-		if boost.robuxProductId ~= 0 then
-			table.insert(buttons, {
-				text = "Robux",
-				onClick = function()
-					MarketplaceService:PromptProductPurchase(localPlayer, boost.robuxProductId)
-				end,
-			})
-		end
-
-		buildRow(scroll, boost.name, buttons)
-
-		local status = Instance.new("TextLabel")
-		status.Size = UDim2.new(1, -8, 0, 16)
-		status.Position = UDim2.new(0, 8, 0, 0)
-		status.BackgroundTransparency = 1
-		status.Font = Enum.Font.Gotham
-		status.TextSize = 11
-		status.TextXAlignment = Enum.TextXAlignment.Left
-		status.TextColor3 = UITheme.Colors.Success
-		status.Text = ""
-		status.Visible = false
-		status.Parent = scroll
-		boostStatusLabels[boost.id] = status
-	end
-
-	toggleButton.MouseButton1Click:Connect(function()
-		panel.Visible = not panel.Visible
+	------------------------------------------------------------ Boosts
+	section("BOOSTS", 1)
+	local boosts = sortedValues(BoostConfig)
+	table.sort(boosts, function(a, b)
+		return a.cloutCost < b.cloutCost
 	end)
 
-	boostsUpdatedRemote.OnClientEvent:Connect(function(activeBoosts: { { boostId: string, expiresAt: number } })
-		for _, status in boostStatusLabels do
-			status.Visible = false
+	local boostStatus: { [string]: TextLabel } = {}
+	for i, boost in boosts do
+		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 64), LayoutOrder = 1 + i, Parent = scroll }, UITheme.Tags.Card)
+		Kit.label({ Size = UDim2.fromOffset(52, 64), Text = BOOST_ICONS[boost.id] or "⚡", TextSize = 30, Parent = row })
+		Kit.label({
+			Size = UDim2.new(1, -290, 0, 36),
+			Position = UDim2.fromOffset(56, 4),
+			Text = boost.name,
+			TextSize = 14,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = row,
+		})
+		boostStatus[boost.id] = Kit.label({
+			Size = UDim2.new(1, -290, 0, 18),
+			Position = UDim2.fromOffset(56, 40),
+			Text = "",
+			TextSize = 12,
+			TextColor3 = UITheme.Colors.Success,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = row,
+		})
+		Kit.button({
+			Size = UDim2.fromOffset(110, 40),
+			Position = UDim2.new(1, -230, 0.5, -20),
+			Text = "$ " .. Format.abbreviate(boost.cloutCost),
+			TextSize = 15,
+			Parent = row,
+		}, nil, function()
+			buyBoostRemote:FireServer(boost.id)
+		end)
+		Kit.button({
+			Size = UDim2.fromOffset(100, 40),
+			Position = UDim2.new(1, -112, 0.5, -20),
+			Text = "R$",
+			TextSize = 15,
+			Parent = row,
+		}, UITheme.Tags.ToggleButton, function()
+			promptProductRemote:FireServer("boost", boost.id)
+		end)
+	end
+
+	------------------------------------------------------------ Clout packs
+	local packHeader = section("CLOUT PACKS", 100)
+	local packs = sortedValues(CloutPackConfig)
+	table.sort(packs, function(a, b)
+		return a.cloutAmount < b.cloutAmount
+	end)
+	local packRows = {}
+	for i, pack in packs do
+		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 56), LayoutOrder = 100 + i, Parent = scroll }, UITheme.Tags.Card)
+		Kit.label({ Size = UDim2.fromOffset(52, 56), Text = "$", TextSize = 30, TextColor3 = UITheme.Colors.Gold, Font = Enum.Font.GothamBlack, Parent = row })
+		Kit.label({
+			Size = UDim2.new(1, -180, 1, 0),
+			Position = UDim2.fromOffset(56, 0),
+			Text = ("%s  ·  +%s Clout"):format(pack.name, Format.abbreviate(pack.cloutAmount)),
+			TextSize = 15,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = row,
+		})
+		Kit.button({
+			Size = UDim2.fromOffset(100, 40),
+			Position = UDim2.new(1, -112, 0.5, -20),
+			Text = "R$",
+			TextSize = 15,
+			Parent = row,
+		}, nil, function()
+			promptProductRemote:FireServer("clout", pack.id)
+		end)
+		table.insert(packRows, row)
+	end
+
+	-- Fail closed: packs stay hidden until the server says they're allowed.
+	local function setPacksVisible(visible: boolean)
+		packHeader.Visible = visible
+		for _, row in packRows do
+			row.Visible = visible
 		end
-		for _, active in activeBoosts do
-			local status = boostStatusLabels[active.boostId]
-			if status then
-				local remaining = math.max(0, active.expiresAt - os.time())
-				status.Text = ("Active: %ds left"):format(remaining)
-				status.Visible = true
+	end
+	setPacksVisible(false)
+	State.observe("policy", function(policy)
+		setPacksVisible(not policy.paidRandomItemsRestricted)
+	end)
+
+	------------------------------------------------------------ Active boosts
+	local function renderBoosts()
+		local active = State.get("boosts") or {}
+		for _, label in boostStatus do
+			label.Text = ""
+		end
+		for _, entry in active do
+			local label = boostStatus[entry.boostId]
+			local remaining = entry.expiresAt - os.time()
+			if label and remaining > 0 then
+				label.Text = "ACTIVE · " .. Format.duration(remaining) .. " left"
 			end
+		end
+	end
+	State.observe("boosts", renderBoosts)
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			renderBoosts()
 		end
 	end)
 end

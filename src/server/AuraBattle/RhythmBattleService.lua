@@ -13,11 +13,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local Net = require(ReplicatedStorage.Shared.Net)
-local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
-local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
+local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local BoostService = require(script.Parent.Parent.Currency.BoostService)
+local BattleRewards = require(script.Parent.BattleRewards)
 
 local RhythmBattleService = {}
 
@@ -35,6 +35,7 @@ local rhythmChartRemote = Net.get("RhythmChart")
 local rhythmGoRemote = Net.get("RhythmGo")
 local rhythmHitRemote = Net.get("RhythmHit")
 local rhythmResultRemote = Net.get("RhythmBattleResult")
+local battleInviteRemote = Net.get("BattleInvite")
 
 local pendingInvites: { [number]: Player } = {}
 local activeBattles: { [number]: boolean } = {}
@@ -50,15 +51,7 @@ local function generateChart(): { number }
 end
 
 local function getHitWindowBonus(data): number
-	local bonus = 0
-	for _, auraId in data.equipped do
-		local def = AuraCatalog[auraId]
-		if def and def.effect.stat == "battleHitWindow" then
-			local rarity = RarityConfig[def.rarity]
-			bonus += def.effect.baseValue * rarity.statMultiplier
-		end
-	end
-	return bonus + BoostService.getBonus(data, "battleHitWindow")
+	return AuraUtil.sumStat(data.equipped, "battleHitWindow") + BoostService.getBonus(data, "battleHitWindow")
 end
 
 local function applyLossDebuff(player: Player)
@@ -143,12 +136,15 @@ local function runRhythmDuel(playerA: Player, playerB: Player)
 			winner, loser = playerB, playerA
 		end
 
+		local stolen = 0
 		if winner and loser then
 			applyLossDebuff(loser)
+			stolen = BattleRewards.settle(winner, loser)
 		end
 
-		rhythmResultRemote:FireClient(playerA, scoreA, scoreB, winner and winner.UserId or nil)
-		rhythmResultRemote:FireClient(playerB, scoreA, scoreB, winner and winner.UserId or nil)
+		-- Each client gets its own score first, so "You x - y Them" reads right.
+		rhythmResultRemote:FireClient(playerA, scoreA, scoreB, winner and winner.UserId or nil, stolen)
+		rhythmResultRemote:FireClient(playerB, scoreB, scoreA, winner and winner.UserId or nil, stolen)
 
 		activeBattles[playerA.UserId] = nil
 		activeBattles[playerB.UserId] = nil
@@ -176,6 +172,7 @@ requestRhythmBattleRemote.OnServerEvent:Connect(function(player, targetUserId)
 	end
 
 	pendingInvites[target.UserId] = player
+	battleInviteRemote:FireClient(target, player.UserId, "rhythm")
 end)
 
 return RhythmBattleService

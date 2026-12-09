@@ -10,8 +10,8 @@ ModuleScript that `client/init.client.lua` can `require`.
 - `Panels` — centered modal panels, one open at a time. Panels register with `Panels.create(name, title, size, onOpen)`.
 - `Menu` — left column of buttons that toggle panels, with "!" badges.
 - `Effects` — toasts (`Notify`), shout-out banner (`Announce`), floating +numbers, tier-up/ascend celebrations.
-- `HUD`, `TaskBar`, `HatchReveal` — always-on pieces.
-- `CapsulePanel`, `InventoryPanel`, `RewardsPanel`, `AscendPanel`, `ShopPanel`, `LeaderboardPanel` — the panels.
+- `HUD`, `TaskBar`, `HatchReveal`, `EventBanner` (server event pill under the HUD) — always-on pieces.
+- `CapsulePanel`, `InventoryPanel`, `RewardsPanel`, `AscendPanel`, `ShopPanel`, `LeaderboardPanel`, `QuestPanel` — the panels.
 - `BattlePrompt`, `TradingPanel` — event-driven popups.
 
 Colors/fonts come from `Shared/UITheme`'s StyleSheet via tags; server data

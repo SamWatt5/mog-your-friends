@@ -13,12 +13,15 @@ end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local EventConfig = require(ReplicatedStorage.Shared.Config.EventConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
 local MogScoreService = require(script.Parent.Parent.MogScore.MogScoreService)
 local AuraGachaService = require(script.Parent.Parent.AuraGacha.AuraGachaService)
 local InventoryService = require(script.Parent.Parent.AuraGacha.InventoryService)
+local EventService = require(script.Parent.Parent.Events.EventService)
+local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local devCommandRemote = Net.get("DevCommand")
 
@@ -37,6 +40,26 @@ local commands = {
 		if data and type(itemId) == "string" then
 			table.insert(data.inventory, itemId)
 			InventoryService.sendInventory(player)
+		end
+	end,
+	-- event <Luck|Clout|MogRush>: start now (random if no/unknown name); "event end" stops it.
+	event = function(_player, name)
+		if type(name) == "string" and string.lower(name) == "end" then
+			EventService.endEvent()
+			return
+		end
+		local def = EventConfig.find(name)
+		EventService.startEvent(def and def.id or nil)
+	end,
+	-- quests: fill every daily quest so claiming can be tested.
+	quests = function(player)
+		QuestService.sendState(player) -- rolls the day's quests over first if needed
+		local data = PlayerDataStore.get(player)
+		if data and data.quests then
+			for _, quest in data.quests.list do
+				quest.progress = quest.target
+			end
+			QuestService.sendState(player)
 		end
 	end,
 	dump = function(player)

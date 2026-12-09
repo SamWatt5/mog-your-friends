@@ -9,6 +9,7 @@ local Format = require(ReplicatedStorage.Shared.Format)
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local MogScoreService = require(script.Parent.Parent.MogScore.MogScoreService)
 local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
+local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local BattleRewards = {}
 
@@ -17,6 +18,7 @@ local ANNOUNCE_FROM_STOLEN = 10000
 
 -- Moves Mog Score from loser to winner; returns the amount stolen.
 function BattleRewards.settle(winner: Player, loser: Player): number
+	QuestService.track(winner, "battleWin", 1)
 	local loserData = PlayerDataStore.get(loser)
 	if not loserData then
 		return 0

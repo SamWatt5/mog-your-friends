@@ -137,7 +137,7 @@ function TaskBar.init(screenGui: ScreenGui)
 	taskCompletedRemote.OnClientEvent:Connect(function(taskId: string, mogGain: number, cloutGain: number)
 		local card = cards[taskId]
 		if card then
-			Sound.play("pop")
+			Sound.play("coin")
 			Effects.rewardBurst(card, cloutGain, mogGain)
 		end
 	end)

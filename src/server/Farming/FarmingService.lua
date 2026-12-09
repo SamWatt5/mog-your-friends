@@ -13,6 +13,7 @@ local MogScoreService = require(script.Parent.Parent.MogScore.MogScoreService)
 local InventoryService = require(script.Parent.Parent.AuraGacha.InventoryService)
 local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
 local IncomeService = require(script.Parent.IncomeService)
+local EventService = require(script.Parent.Parent.Events.EventService)
 
 local FarmingService = {}
 
@@ -92,6 +93,11 @@ PlayerDataStore.onLoaded(function(player, data)
 end)
 
 InventoryService.onEquippedChanged(FarmingService.sendRates)
+EventService.onChanged(function()
+	for _, player in Players:GetPlayers() do
+		FarmingService.sendRates(player)
+	end
+end)
 
 -- Boosts expire and battle debuffs wear off without an event, so the HUD's
 -- rate readout is refreshed on a slow timer as well as on equip changes.

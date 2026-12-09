@@ -13,6 +13,8 @@ local AvatarMorphService = require(script.Parent.Parent.AvatarMorph.AvatarMorphS
 local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
 local IncomeService = require(script.Parent.Parent.Farming.IncomeService)
 local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
+local EventService = require(script.Parent.Parent.Events.EventService)
+local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local MogScoreService = {}
 
@@ -85,12 +87,14 @@ function MogScoreService.completeTask(player: Player, taskId: string)
 		* (1 + IncomeService.getGrindBonus(data))
 		* IncomeService.getDecayMultiplier(data)
 		* IncomeService.getMultiplier(data)
+		* EventService.getMogMultiplier() -- the income part below already includes it via getRates
 	local mogGain = flatMog + mogPerSecond * def.incomeSeconds
 	local cloutGain = def.cloutReward + cloutPerSecond * def.incomeSeconds * TASK_CLOUT_INCOME_SHARE
 
 	MogScoreService.addMogScore(player, mogGain)
 	CurrencyService.addClout(player, cloutGain)
 	taskCompletedRemote:FireClient(player, taskId, mogGain, cloutGain)
+	QuestService.track(player, "task", 1)
 
 	return true, data.mogScore
 end

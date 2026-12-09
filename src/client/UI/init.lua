@@ -26,6 +26,8 @@ local RewardsPanel = require(script.RewardsPanel)
 local AscendPanel = require(script.AscendPanel)
 local ShopPanel = require(script.ShopPanel)
 local LeaderboardPanel = require(script.LeaderboardPanel)
+local QuestPanel = require(script.QuestPanel)
+local EventBanner = require(script.EventBanner)
 local BattlePrompt = require(script.BattlePrompt)
 local TradingPanel = require(script.TradingPanel)
 
@@ -47,6 +49,7 @@ function UI.init()
 	Effects.init(screenGui)
 	HUD.init(screenGui)
 	TaskBar.init(screenGui)
+	EventBanner.init(screenGui)
 
 	CapsulePanel.init(screenGui)
 	InventoryPanel.init(screenGui)
@@ -54,10 +57,12 @@ function UI.init()
 	AscendPanel.init(screenGui)
 	ShopPanel.init(screenGui)
 	LeaderboardPanel.init(screenGui)
+	QuestPanel.init(screenGui)
 
 	Menu.init(screenGui, {
 		{ panel = CapsulePanel.NAME, icon = "💊", label = "Capsules", color = UITheme.Colors.Magenta },
 		{ panel = InventoryPanel.NAME, icon = "✨", label = "Auras", color = UITheme.Colors.Violet },
+		{ panel = QuestPanel.NAME, icon = "📜", label = "Quests", color = UITheme.Colors.Violet },
 		{ panel = RewardsPanel.NAME, icon = "🎁", label = "Rewards", color = UITheme.Colors.Success },
 		{ panel = AscendPanel.NAME, icon = "▲", label = "Ascend", color = UITheme.Colors.Gold },
 		{ panel = ShopPanel.NAME, icon = "$", label = "Shop", color = UITheme.Colors.Gold },
@@ -65,6 +70,9 @@ function UI.init()
 	})
 	RewardsPanel.onClaimableChanged(function(claimable)
 		Menu.setBadge(RewardsPanel.NAME, claimable)
+	end)
+	QuestPanel.onClaimableChanged(function(claimable)
+		Menu.setBadge(QuestPanel.NAME, claimable)
 	end)
 	AscendPanel.onReadyChanged(function(ready)
 		Menu.setBadge(AscendPanel.NAME, ready)

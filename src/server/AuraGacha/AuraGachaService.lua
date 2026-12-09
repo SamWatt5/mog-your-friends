@@ -6,6 +6,7 @@
 -- Clout-bought capsules are paid random items; see PurchasePolicy.lua for
 -- how restricted regions are handled.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -22,6 +23,8 @@ local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
 local BoostService = require(script.Parent.Parent.Currency.BoostService)
 local InventoryService = require(script.Parent.InventoryService)
 local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
+local EventService = require(script.Parent.Parent.Events.EventService)
+local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local AuraGachaService = {}
 
@@ -37,7 +40,9 @@ local capsuleOddsRemote = Net.get("CapsuleOdds")
 local rng = Random.new()
 
 local function getLuckBonus(data): number
-	return AuraUtil.sumStat(data.equipped, "gachaLuck") + BoostService.getBonus(data, "gachaLuck")
+	return AuraUtil.sumStat(data.equipped, "gachaLuck")
+		+ BoostService.getBonus(data, "gachaLuck")
+		+ EventService.getLuckBonus()
 end
 
 local function rollRarity(capsuleId: string, luckBonus: number): string
@@ -114,6 +119,10 @@ local function hatchOne(player: Player, data, capsule: CapsuleConfig.CapsuleDef)
 	data.capsulesOpened += 1
 	table.insert(data.inventory, itemId)
 	local equipped = InventoryService.autoEquip(player, itemId)
+	QuestService.track(player, "capsule", 1)
+	if AuraUtil.rarityIndex(rarity) >= AuraUtil.rarityIndex("Epic") then
+		QuestService.track(player, "epicHatch", 1)
+	end
 
 	if AuraUtil.rarityIndex(rarity) >= ANNOUNCE_FROM_RARITY or (mutation and ANNOUNCE_MUTATIONS[mutation]) then
 		local color = mutation and MutationConfig.byName[mutation].color or RarityConfig[rarity].color
@@ -205,6 +214,12 @@ end
 
 requestOddsRemote.OnServerEvent:Connect(AuraGachaService.sendOdds)
 InventoryService.onEquippedChanged(AuraGachaService.sendOdds)
+-- A 2x Luck event changes everyone's odds; displayed odds must match what's rolled.
+EventService.onChanged(function()
+	for _, player in Players:GetPlayers() do
+		AuraGachaService.sendOdds(player)
+	end
+end)
 
 for _, capsule in CapsuleConfig.list do
 	if capsule.robuxProductId and capsule.robuxProductId ~= 0 then

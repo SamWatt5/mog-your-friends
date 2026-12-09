@@ -10,6 +10,8 @@ local UserInputService = game:GetService("UserInputService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
+local Sound = require(script.Parent.Parent.Sound)
+
 local battleGoRemote = Net.get("BattleGo")
 local battleResultRemote = Net.get("BattleResult")
 
@@ -81,9 +83,11 @@ function BattlePrompt.init(screenGui: ScreenGui)
 		local me = Players.LocalPlayer.UserId
 
 		if winnerUserId == me then
+			Sound.play("battleWin")
 			banner.TextColor3 = UITheme.Colors.Success
 			banner.Text = ("YOU MOGGED %s! +%d Mog"):format(loser and loser.DisplayName or "them", stolen or 0)
 		elseif loserUserId == me then
+			Sound.play("battleLose")
 			banner.TextColor3 = UITheme.Colors.Danger
 			banner.Text = ("%s mogged you... -%d Mog"):format(winner and winner.DisplayName or "They", stolen or 0)
 		else

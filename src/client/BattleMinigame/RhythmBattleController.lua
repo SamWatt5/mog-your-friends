@@ -16,6 +16,8 @@ local TweenService = game:GetService("TweenService")
 local Net = require(ReplicatedStorage.Shared.Net)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
+local Sound = require(script.Parent.Parent.Sound)
+
 local rhythmChartRemote = Net.get("RhythmChart")
 local rhythmGoRemote = Net.get("RhythmGo")
 local rhythmHitRemote = Net.get("RhythmHit")
@@ -204,8 +206,10 @@ rhythmResultRemote.OnClientEvent:Connect(function(myScore, theirScore, winnerUse
 		winnerText = "It's a tie"
 	elseif winnerUserId == Players.LocalPlayer.UserId then
 		winnerText = ("YOU MOGGED THEM! +%d Mog"):format(stolen or 0)
+		Sound.play("battleWin")
 	else
 		winnerText = ("You got mogged... -%d Mog"):format(stolen or 0)
+		Sound.play("battleLose")
 	end
 
 	resultBanner.Text = ("%s (You %.0f - %.0f Them)"):format(winnerText, myScore, theirScore)

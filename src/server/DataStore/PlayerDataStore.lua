@@ -27,6 +27,7 @@ local DEFAULT_DATA = {
 	dailyStreak = 0,
 	lastDailyDay = 0, -- os.time() // 86400 of the last claimed daily reward
 	lastOnline = 0, -- unix time of the last save, for offline earnings
+	quests = { day = 0, list = {} }, -- daily quests, see Progression/QuestService.lua
 }
 
 local cache: { [number]: typeof(DEFAULT_DATA) } = {}

@@ -9,6 +9,7 @@ local CloutPackConfig = require(ReplicatedStorage.Shared.Config.CloutPackConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local ReceiptService = require(script.Parent.Parent.Monetization.ReceiptService)
+local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local CurrencyService = {}
 
@@ -30,6 +31,9 @@ function CurrencyService.addClout(player: Player, amount: number)
 	end
 	data.clout += amount
 	fireUpdate(player, data)
+	if amount > 0 then
+		QuestService.track(player, "clout", amount)
+	end
 end
 
 function CurrencyService.spendClout(player: Player, amount: number): boolean

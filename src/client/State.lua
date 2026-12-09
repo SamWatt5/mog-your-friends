@@ -54,6 +54,11 @@ bind("RewardsState", "rewards", function(state)
 end)
 bind("AscendInfo", "ascend")
 bind("BoostsUpdated", "boosts")
+bind("EventState", "event") -- { name?, endsAt?, nextAt } (os.time on the server)
+bind("QuestsState", "quests", function(state)
+	state.receivedAt = os.clock()
+	return state
+end)
 
 -- Ask for everything once at startup; the server also pushes updates.
 Net.get("RequestInventory"):FireServer()
@@ -61,5 +66,6 @@ Net.get("RequestCapsuleOdds"):FireServer()
 Net.get("PolicyInfo"):FireServer()
 Net.get("RequestRewards"):FireServer()
 Net.get("RequestAscendInfo"):FireServer()
+Net.get("RequestQuests"):FireServer()
 
 return State

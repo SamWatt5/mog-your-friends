@@ -13,20 +13,36 @@ local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 
 local MogScoreService = {}
 
+-- Losing an Aura Battle sets data.decayUntil and cuts grind rewards until
+-- it passes; a decayResistance Aura softens (never reverses) that cut.
+local BASE_DECAY_PENALTY = 0.25
+
 local completeTaskRemote = Net.get("CompleteTask")
 local mogScoreUpdatedRemote = Net.get("MogScoreUpdated")
 
--- Sums the grindRate bonus from a player's currently equipped Auras.
-local function getGrindRateBonus(data): number
-	local bonus = 0
+local function sumEquippedStat(data, stat: string): number
+	local total = 0
 	for _, auraId in data.equipped do
 		local def = AuraCatalog[auraId]
-		if def and def.effect.stat == "grindRate" then
+		if def and def.effect.stat == stat then
 			local rarity = RarityConfig[def.rarity]
-			bonus += def.effect.baseValue * rarity.statMultiplier
+			total += def.effect.baseValue * rarity.statMultiplier
 		end
 	end
-	return bonus
+	return total
+end
+
+local function getGrindRateBonus(data): number
+	return sumEquippedStat(data, "grindRate")
+end
+
+local function getDecayMultiplier(data): number
+	if not data.decayUntil or os.time() >= data.decayUntil then
+		return 1
+	end
+	local resistance = sumEquippedStat(data, "decayResistance")
+	local penalty = math.clamp(BASE_DECAY_PENALTY * (1 - resistance), 0, BASE_DECAY_PENALTY)
+	return 1 - penalty
 end
 
 function MogScoreService.completeTask(player: Player, taskId: string)
@@ -47,7 +63,7 @@ function MogScoreService.completeTask(player: Player, taskId: string)
 	end
 
 	local bonus = getGrindRateBonus(data)
-	local reward = def.mogScoreReward * (1 + bonus)
+	local reward = def.mogScoreReward * (1 + bonus) * getDecayMultiplier(data)
 
 	data.mogScore += reward
 	data.taskCooldowns[taskId] = now

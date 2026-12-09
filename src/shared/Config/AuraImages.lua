@@ -1,0 +1,21 @@
+-- Uploaded Aura icon art (ForgeGUI), keyed by base Aura id. Missing ids fall back to an emoji.
+return {
+	ice_cube_halo = "rbxassetid://109913173716428",
+	npc_glow = "rbxassetid://110753172432590",
+	mewing_streak = "rbxassetid://123627304287101",
+	jawline_chain = "rbxassetid://78961579747871",
+	fanum_tax_field = "rbxassetid://92737042907164",
+	delulu_bubble = "rbxassetid://100781577369677",
+	sigma_smoke = "rbxassetid://74568613493029",
+	ohio_static = "rbxassetid://130808517267634",
+	glazed_drip = "rbxassetid://125268001990950",
+	gyatt_wings = "rbxassetid://95079247005546",
+	boat_dance_aura = "rbxassetid://111499994704736",
+	six_seven_sigil = "rbxassetid://91128140033717",
+	rizz_crown = "rbxassetid://129230228633650",
+	mogger_eclipse = "rbxassetid://87433402182863",
+	cooked_inferno = "rbxassetid://87290190044494",
+	goated_halo_666 = "rbxassetid://129472976728392",
+	final_boss_aura = "rbxassetid://82202862947277",
+	infinite_aura = "rbxassetid://71485942544687",
+}

@@ -11,6 +11,8 @@ local TaskPanel = require(script.TaskPanel)
 local GachaPanel = require(script.GachaPanel)
 local InventoryPanel = require(script.InventoryPanel)
 local BattlePrompt = require(script.BattlePrompt)
+local LeaderboardPanel = require(script.LeaderboardPanel)
+local TradingPanel = require(script.TradingPanel)
 
 local UI = {}
 
@@ -28,6 +30,8 @@ function UI.init()
 	GachaPanel.init(screenGui)
 	InventoryPanel.init(screenGui)
 	BattlePrompt.init(screenGui)
+	LeaderboardPanel.init(screenGui)
+	TradingPanel.init(screenGui)
 end
 
 UI.init()

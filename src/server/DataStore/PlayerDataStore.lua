@@ -84,6 +84,13 @@ Players.PlayerAdded:Connect(function(player)
 	PlayerDataStore.load(player)
 end)
 
+-- PlayerAdded never fires for a player already in the game when this
+-- connects -- e.g. Studio's Play Solo test player can already exist
+-- before server scripts finish running -- so load for anyone already here.
+for _, player in Players:GetPlayers() do
+	PlayerDataStore.load(player)
+end
+
 Players.PlayerRemoving:Connect(function(player)
 	PlayerDataStore.release(player)
 end)

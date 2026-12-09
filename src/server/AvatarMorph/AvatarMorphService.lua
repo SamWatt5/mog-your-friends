@@ -31,7 +31,7 @@ local MAX_SCALE_BONUS = 0.12 -- total extra height/width by the final tier
 
 local function getTierIndex(mogScore: number): number
 	local index = 1
-	for i, tier in TierConfig do
+	for i, tier in TierConfig.tiers do
 		if mogScore >= tier.minScore then
 			index = i
 		end
@@ -114,26 +114,41 @@ function AvatarMorphService.refresh(player: Player)
 	end
 
 	local tierIndex = getTierIndex(data.mogScore)
-	local tierCount = #TierConfig
+	local tierCount = #TierConfig.tiers
 
 	setScale(humanoid, tierIndex, tierCount)
 	setGlow(character, tierIndex, tierCount)
 end
 
-Players.PlayerAdded:Connect(function(player)
-	player.CharacterAdded:Connect(function()
-		-- Data may not be loaded yet on the very first join; a couple
-		-- retries covers the normal PlayerDataStore.load() race.
-		task.defer(function()
-			for _ = 1, 5 do
-				if PlayerDataStore.get(player) then
-					AvatarMorphService.refresh(player)
-					return
-				end
-				task.wait(0.5)
+local function onCharacterAdded(player: Player)
+	-- Data may not be loaded yet on the very first join; a couple
+	-- retries covers the normal PlayerDataStore.load() race.
+	task.defer(function()
+		for _ = 1, 5 do
+			if PlayerDataStore.get(player) then
+				AvatarMorphService.refresh(player)
+				return
 			end
-		end)
+			task.wait(0.5)
+		end
 	end)
-end)
+end
+
+local function onPlayerAdded(player: Player)
+	player.CharacterAdded:Connect(function()
+		onCharacterAdded(player)
+	end)
+	if player.Character then
+		onCharacterAdded(player)
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+
+-- PlayerAdded never fires for a player already in the game when this
+-- connects (e.g. Studio's Play Solo test player), so cover that case too.
+for _, player in Players:GetPlayers() do
+	onPlayerAdded(player)
+end
 
 return AvatarMorphService

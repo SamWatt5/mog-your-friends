@@ -54,7 +54,7 @@ end
 -- HUD needs an initial balance on join, not just after the next change;
 -- data may not be loaded yet the instant PlayerAdded fires (same race
 -- AvatarMorphService guards against), so retry briefly.
-Players.PlayerAdded:Connect(function(player)
+local function sendInitialBalance(player: Player)
 	task.defer(function()
 		for _ = 1, 5 do
 			local data = PlayerDataStore.get(player)
@@ -65,6 +65,14 @@ Players.PlayerAdded:Connect(function(player)
 			task.wait(0.5)
 		end
 	end)
-end)
+end
+
+Players.PlayerAdded:Connect(sendInitialBalance)
+
+-- PlayerAdded never fires for a player already in the game when this
+-- connects (e.g. Studio's Play Solo test player), so cover that case too.
+for _, player in Players:GetPlayers() do
+	sendInitialBalance(player)
+end
 
 return CurrencyService

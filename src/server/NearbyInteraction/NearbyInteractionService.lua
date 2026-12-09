@@ -30,12 +30,20 @@ local function attachPrompt(character: Model)
 	prompt.Parent = root
 end
 
-Players.PlayerAdded:Connect(function(player)
+local function onPlayerAdded(player: Player)
 	player.CharacterAdded:Connect(attachPrompt)
 	if player.Character then
 		attachPrompt(player.Character)
 	end
-end)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+
+-- PlayerAdded never fires for a player already in the game when this
+-- connects (e.g. Studio's Play Solo test player), so cover that case too.
+for _, player in Players:GetPlayers() do
+	onPlayerAdded(player)
+end
 
 ProximityPromptService.PromptTriggered:Connect(function(prompt, triggeringPlayer)
 	if prompt.Name ~= PROMPT_NAME then

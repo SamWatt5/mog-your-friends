@@ -9,13 +9,14 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Kit = require(script.Parent.Kit)
 local Panels = require(script.Parent.Panels)
+local Art = require(script.Parent.Art)
 
 local Menu = {}
 
 local badges: { [string]: TextLabel } = {}
 
--- entries: { { panel = "Capsules", icon = "💊", image = "rbxassetid://…"?, label = "Capsules", color = Color3 } }
--- image (when set) replaces the emoji icon.
+-- entries: { { panel = "Capsules", icon = "💊", label = "Capsules", color = Color3 } }
+-- Uses the uploaded menu art for that panel when it exists (Art.get("menu", panel)).
 function Menu.init(screenGui: ScreenGui, entries)
 	local column = Kit.new("Frame", {
 		Name = "Menu",
@@ -38,27 +39,15 @@ function Menu.init(screenGui: ScreenGui, entries)
 			Panels.toggle(entry.panel)
 		end)
 		Kit.stroke(button, entry.color, 2, 0.15)
-		if entry.image then
-			Kit.new("ImageLabel", {
-				Size = UDim2.fromOffset(52, 52),
-				AnchorPoint = Vector2.new(0.5, 0),
-				Position = UDim2.new(0.5, 0, 0, 2),
-				BackgroundTransparency = 1,
-				Image = entry.image,
-				ScaleType = Enum.ScaleType.Fit,
-				Parent = button,
-			})
-		else
-			Kit.label({
-				Size = UDim2.new(1, 0, 0, 44),
-				Position = UDim2.fromOffset(0, 6),
-				Text = entry.icon,
-				TextSize = 32,
-				TextColor3 = entry.color,
-				Font = Enum.Font.GothamBlack,
-				Parent = button,
-			})
-		end
+		Kit.icon({
+			Size = UDim2.fromOffset(52, 52),
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 2),
+			TextSize = 32,
+			TextColor3 = entry.color,
+			Font = Enum.Font.GothamBlack,
+			Parent = button,
+		}, Art.get("menu", entry.panel), entry.icon)
 		Kit.label({
 			Size = UDim2.new(1, 0, 0, 20),
 			Position = UDim2.new(0, 0, 1, -26),

@@ -13,6 +13,7 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 
 local openCapsuleRemote = Net.get("OpenCapsule")
@@ -40,14 +41,13 @@ local function buildCapsuleCard(parent: Instance, capsule, order: number)
 	}, UITheme.Tags.Card)
 	Kit.stroke(card, capsule.color, 2, 0.3)
 
-	local icon = Kit.label({
-		Size = UDim2.fromOffset(70, 70),
-		Position = UDim2.fromOffset(12, 12),
-		Text = "💊",
+	local icon = Kit.icon({
+		Size = UDim2.fromOffset(76, 76),
+		Position = UDim2.fromOffset(10, 8),
 		TextScaled = true,
 		TextColor3 = capsule.color,
 		Parent = card,
-	})
+	}, Art.get("capsule", capsule.id), "💊")
 	Kit.label({
 		Size = UDim2.new(0, 180, 0, 26),
 		Position = UDim2.fromOffset(92, 10),

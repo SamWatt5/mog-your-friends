@@ -17,6 +17,7 @@ local MutationConfig = require(ReplicatedStorage.Shared.Config.MutationConfig)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 
 local toggleEquipRemote = Net.get("ToggleEquip")
@@ -275,14 +276,14 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 					refreshDetail()
 				end)
 				Kit.stroke(tile, mutation and MutationConfig.byName[mutation].color or rarityColor, (equippedCounts[id] or 0) > 0 and 3 or 1.5)
-				Kit.label({
-					Size = UDim2.new(1, 0, 0, 40),
-					Position = UDim2.fromOffset(0, 6),
-					Text = "✨",
+				Kit.icon({
+					Size = UDim2.fromOffset(46, 46),
+					AnchorPoint = Vector2.new(0.5, 0),
+					Position = UDim2.new(0.5, 0, 0, 2),
 					TextSize = 34,
 					TextColor3 = mutation and MutationConfig.byName[mutation].color or rarityColor,
 					Parent = tile,
-				})
+				}, Art.aura(id), "✨")
 				Kit.label({
 					Size = UDim2.new(1, -8, 0, 32),
 					Position = UDim2.fromOffset(4, 46),

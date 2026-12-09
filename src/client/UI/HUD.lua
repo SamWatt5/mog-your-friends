@@ -12,6 +12,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 
 local HUD = {}
 
@@ -19,7 +20,7 @@ local HUD = {}
 HUD.cloutAnchor = nil :: GuiObject?
 HUD.mogAnchor = nil :: GuiObject?
 
-local function statCard(parent: Instance, order: number, accent: Color3, icon: string): (Frame, TextLabel, TextLabel)
+local function statCard(parent: Instance, order: number, accent: Color3, icon: string, image: string?): (Frame, TextLabel, TextLabel)
 	local card = Kit.new("Frame", {
 		Size = UDim2.fromOffset(250, 64),
 		LayoutOrder = order,
@@ -27,18 +28,22 @@ local function statCard(parent: Instance, order: number, accent: Color3, icon: s
 	}, UITheme.Tags.Panel)
 	Kit.stroke(card, accent, 2, 0.2)
 
-	local iconLabel = Kit.label({
-		Size = UDim2.fromOffset(48, 48),
-		Position = UDim2.fromOffset(8, 8),
-		BackgroundTransparency = 0,
-		BackgroundColor3 = accent,
-		Text = icon,
-		TextSize = 26,
-		Font = Enum.Font.GothamBlack,
-		TextColor3 = UITheme.Colors.Background,
-		Parent = card,
-	})
-	Kit.corner(iconLabel, 12)
+	if image then
+		Kit.icon({ Size = UDim2.fromOffset(56, 56), Position = UDim2.fromOffset(4, 4), Parent = card }, image, icon)
+	else
+		local iconLabel = Kit.label({
+			Size = UDim2.fromOffset(48, 48),
+			Position = UDim2.fromOffset(8, 8),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = accent,
+			Text = icon,
+			TextSize = 26,
+			Font = Enum.Font.GothamBlack,
+			TextColor3 = UITheme.Colors.Background,
+			Parent = card,
+		})
+		Kit.corner(iconLabel, 12)
+	end
 
 	local value = Kit.label({
 		Name = "Value",
@@ -77,8 +82,8 @@ function HUD.init(screenGui: ScreenGui)
 	local layout = Kit.list(row, 12, true)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
-	local cloutCard, cloutValue, cloutSub = statCard(row, 1, UITheme.Colors.Gold, "$")
-	local mogCard, mogValue, mogSub = statCard(row, 2, UITheme.Colors.Magenta, "M")
+	local cloutCard, cloutValue, cloutSub = statCard(row, 1, UITheme.Colors.Gold, "$", Art.get("currency", "Clout"))
+	local mogCard, mogValue, mogSub = statCard(row, 2, UITheme.Colors.Magenta, "M", Art.get("currency", "Mog"))
 	HUD.cloutAnchor = cloutCard
 	HUD.mogAnchor = mogCard
 

@@ -103,6 +103,31 @@ function Kit.pop(gui: GuiObject, from: number?)
 	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = base }):Play()
 end
 
+local TEXT_ONLY = {
+	Text = true, TextSize = true, TextScaled = true, TextColor3 = true, Font = true,
+	TextStrokeTransparency = true, TextStrokeColor3 = true, TextWrapped = true,
+	TextXAlignment = true, TextYAlignment = true,
+}
+
+-- An image when one is available, otherwise a text/emoji label with the
+-- same layout. Lets art drop in later without touching call sites.
+function Kit.icon(props: { [string]: any }, image: string?, fallbackText: string): GuiObject
+	if image then
+		local imageProps = {}
+		for key, value in props do
+			if not TEXT_ONLY[key] then
+				imageProps[key] = value
+			end
+		end
+		imageProps.BackgroundTransparency = 1
+		imageProps.Image = image
+		imageProps.ScaleType = Enum.ScaleType.Fit
+		return Kit.new("ImageLabel", imageProps)
+	end
+	props.Text = fallbackText
+	return Kit.label(props)
+end
+
 -- Horizontal progress bar; returns the bar and a setter taking 0..1.
 function Kit.progressBar(props: { [string]: any }, color: Color3): (Frame, (number) -> ())
 	props.BackgroundColor3 = UITheme.Colors.BackgroundLight

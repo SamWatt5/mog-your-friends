@@ -13,7 +13,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
-local ImageAssets = require(ReplicatedStorage.Shared.Config.ImageAssets)
 
 local Panels = require(script.Panels)
 local Effects = require(script.Effects)
@@ -57,8 +56,8 @@ function UI.init()
 	LeaderboardPanel.init(screenGui)
 
 	Menu.init(screenGui, {
-		{ panel = CapsulePanel.NAME, icon = "💊", image = ImageAssets.menu.Capsules, label = "Capsules", color = UITheme.Colors.Magenta },
-		{ panel = InventoryPanel.NAME, icon = "✨", image = ImageAssets.menu.Auras, label = "Auras", color = UITheme.Colors.Violet },
+		{ panel = CapsulePanel.NAME, icon = "💊", label = "Capsules", color = UITheme.Colors.Magenta },
+		{ panel = InventoryPanel.NAME, icon = "✨", label = "Auras", color = UITheme.Colors.Violet },
 		{ panel = RewardsPanel.NAME, icon = "🎁", label = "Rewards", color = UITheme.Colors.Success },
 		{ panel = AscendPanel.NAME, icon = "▲", label = "Ascend", color = UITheme.Colors.Gold },
 		{ panel = ShopPanel.NAME, icon = "$", label = "Shop", color = UITheme.Colors.Gold },

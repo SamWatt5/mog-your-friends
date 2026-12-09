@@ -14,12 +14,14 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 local MutationConfig = require(ReplicatedStorage.Shared.Config.MutationConfig)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Sound = require(script.Parent.Parent.Sound)
 
 local HatchReveal = {}
 
 local overlay: Frame
-local capsuleIcon: TextLabel
+local capsuleIcon: ImageLabel
+local capsuleEmoji: TextLabel
 local glow: Frame
 local cardRow: Frame
 local hint: TextLabel
@@ -45,15 +47,15 @@ local function buildCard(result, index: number): Frame
 		Parent = card,
 	})
 
-	Kit.label({
-		Size = UDim2.new(1, 0, 0, 90),
-		Position = UDim2.fromOffset(0, 14),
-		Text = "✨",
+	Kit.icon({
+		Size = UDim2.fromOffset(100, 100),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 6),
 		TextSize = 80,
 		TextColor3 = mutation and MutationConfig.byName[mutation].color or rarityColor,
 		ZIndex = 113,
 		Parent = card,
-	})
+	}, Art.aura(result.itemId), "✨")
 	Kit.label({
 		Size = UDim2.new(1, -12, 0, 44),
 		Position = UDim2.fromOffset(6, 108),
@@ -121,6 +123,9 @@ local function play(capsuleId: string, results)
 	TweenService:Create(overlay, TweenInfo.new(0.2), { BackgroundTransparency = 0.25 }):Play()
 
 	capsuleIcon.Visible = true
+	local capsuleArt = Art.get("capsule", capsuleId)
+	capsuleIcon.Image = capsuleArt or ""
+	capsuleEmoji.Visible = capsuleArt == nil
 	glow.BackgroundColor3 = capsule and capsule.color or UITheme.Colors.Violet
 	glow.Size = UDim2.fromOffset(220, 220)
 	glow.BackgroundTransparency = 0.5
@@ -208,14 +213,22 @@ function HatchReveal.init(screenGui: ScreenGui)
 	Kit.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = glow })
 	Kit.stroke(glow, Color3.new(1, 1, 1), 4, 0.4)
 
-	capsuleIcon = Kit.label({
+	-- ImageLabel so capsule art can drop in; the emoji child covers capsules without art.
+	capsuleIcon = Kit.new("ImageLabel", {
 		Size = UDim2.fromOffset(180, 180),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 111,
+		Parent = overlay,
+	})
+	capsuleEmoji = Kit.label({
+		Size = UDim2.fromScale(1, 1),
 		Text = "💊",
 		TextScaled = true,
 		ZIndex = 111,
-		Parent = overlay,
+		Parent = capsuleIcon,
 	})
 
 	cardRow = Kit.new("Frame", {

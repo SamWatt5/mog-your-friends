@@ -1,0 +1,35 @@
+-- Builds the one shared ScreenGui and wires up every UI panel module.
+-- Named init.lua (ModuleScript), not init.client.lua, so this folder can
+-- actually be `require`d from client/init.client.lua -- require() only
+-- accepts ModuleScripts, and Rojo's init.client.lua convention would make
+-- this whole folder a LocalScript instead, which require() can't touch.
+
+local Players = game:GetService("Players")
+
+local HUD = require(script.HUD)
+local TaskPanel = require(script.TaskPanel)
+local GachaPanel = require(script.GachaPanel)
+local InventoryPanel = require(script.InventoryPanel)
+local BattlePrompt = require(script.BattlePrompt)
+
+local UI = {}
+
+function UI.init()
+	local player = Players.LocalPlayer
+	local playerGui = player:WaitForChild("PlayerGui")
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "MogUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = playerGui
+
+	HUD.init(screenGui)
+	TaskPanel.init(screenGui)
+	GachaPanel.init(screenGui)
+	InventoryPanel.init(screenGui)
+	BattlePrompt.init(screenGui)
+end
+
+UI.init()
+
+return UI

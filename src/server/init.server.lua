@@ -4,4 +4,5 @@
 require(script.DataStore.PlayerDataStore)
 require(script.MogScore.MogScoreService)
 require(script.AuraGacha.AuraGachaService)
+require(script.AuraGacha.InventoryService)
 require(script.AuraBattle.AuraBattleService)

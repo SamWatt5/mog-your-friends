@@ -30,16 +30,18 @@ src/
     AuraBattle/       -- stare-down duel (server-authoritative timing)
   client/            -> StarterPlayer.StarterPlayerScripts.Client
     BattleMinigame/   -- client side of Aura Battle duels
-    UI/               -- LocalScripts driving Studio-built GUI
+    UI/               -- programmatically-built GUI (HUD, tasks, gacha,
+                          inventory, battle prompt) -- see client/UI/README.md
   shared/            -> ReplicatedStorage.Shared
-    Config/           -- RarityConfig, AuraCatalog, TaskConfig
+    Config/           -- RarityConfig, AuraCatalog, TaskConfig, TierConfig
     Net.lua           -- RemoteEvent registry
 ```
 
 ## Status / next steps
 
-- [ ] Build actual Studio GUI (task buttons, battle prompt, inventory,
-      leaderboard) under StarterGui; wire LocalScripts in `client/UI`.
+- [x] Build the core GUI (HUD, task buttons, gacha, inventory, battle
+      prompt) -- built programmatically in `client/UI`, not in Studio.
+- [ ] Leaderboard UI.
 - [ ] Avatar morph visuals tied to Mog Score tiers.
 - [ ] Create real Developer Product IDs and fill in
       `AuraGachaService.ROBUX_PRODUCT_IDS`.

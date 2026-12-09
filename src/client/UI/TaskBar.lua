@@ -19,15 +19,20 @@ local taskCompletedRemote = Net.get("TaskCompleted")
 
 local TaskBar = {}
 
-local TASKS = {
-	{ id = "jaw_reps", icon = "💪" },
-	{ id = "mewing", icon = "🤫" },
-	{ id = "skincare", icon = "🧴" },
-	{ id = "gym", icon = "🏋️" },
-	{ id = "sleep_schedule", icon = "😴" },
-}
+-- Shortest cooldown first, so the cards read as a ladder.
+local TASK_ORDER = { "jaw_reps", "mewing", "skincare", "gym", "sleep_schedule" }
+TaskBar.ORDER = TASK_ORDER
 
 local cards: { [string]: TextButton } = {}
+local triggers: { [string]: () -> () } = {}
+
+-- Same as clicking the card; used by the world's walk-up task stations.
+function TaskBar.trigger(taskId: string)
+	local trigger = triggers[taskId]
+	if trigger then
+		trigger()
+	end
+end
 
 local function buildCard(parent: Instance, order: number, taskId: string, icon: string)
 	local def = TaskConfig[taskId]
@@ -83,7 +88,7 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 
 	local readyAt = 0
 
-	card.Activated:Connect(function()
+	local function activate()
 		if os.clock() < readyAt then
 			Sound.play("error")
 			return
@@ -105,8 +110,10 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 			timer.Text = ""
 			Kit.pop(card, 1.12)
 		end)
-	end)
+	end
 
+	card.Activated:Connect(activate)
+	triggers[taskId] = activate
 	cards[taskId] = card
 end
 
@@ -123,8 +130,8 @@ function TaskBar.init(screenGui: ScreenGui)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 
-	for order, entry in TASKS do
-		buildCard(bar, order, entry.id, entry.icon)
+	for order, taskId in TASK_ORDER do
+		buildCard(bar, order, taskId, TaskConfig[taskId].icon)
 	end
 
 	taskCompletedRemote.OnClientEvent:Connect(function(taskId: string, mogGain: number, cloutGain: number)

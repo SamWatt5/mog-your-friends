@@ -10,6 +10,7 @@ local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+local AvatarMorphService = require(script.Parent.Parent.AvatarMorph.AvatarMorphService)
 
 local MogScoreService = {}
 
@@ -69,6 +70,7 @@ function MogScoreService.completeTask(player: Player, taskId: string)
 	data.taskCooldowns[taskId] = now
 
 	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
+	AvatarMorphService.refresh(player)
 
 	return true, data.mogScore
 end

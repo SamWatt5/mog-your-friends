@@ -1,0 +1,7 @@
+-- Entry point. Requiring each service module runs its top-level
+-- RemoteEvent connections and kicks off any background loops.
+
+require(script.DataStore.PlayerDataStore)
+require(script.MogScore.MogScoreService)
+require(script.AuraGacha.AuraGachaService)
+require(script.AuraBattle.AuraBattleService)

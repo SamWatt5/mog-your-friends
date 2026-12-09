@@ -1,0 +1,72 @@
+-- Handles task completion requests from the client, applies cooldowns,
+-- rolls in any passive grindRate buff from equipped Auras, and updates
+-- the player's Mog Score.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
+local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
+local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
+
+local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+
+local MogScoreService = {}
+
+local completeTaskRemote = Net.get("CompleteTask")
+local mogScoreUpdatedRemote = Net.get("MogScoreUpdated")
+
+-- Sums the grindRate bonus from a player's currently equipped Auras.
+local function getGrindRateBonus(data): number
+	local bonus = 0
+	for _, auraId in data.equipped do
+		local def = AuraCatalog[auraId]
+		if def and def.effect.stat == "grindRate" then
+			local rarity = RarityConfig[def.rarity]
+			bonus += def.effect.baseValue * rarity.statMultiplier
+		end
+	end
+	return bonus
+end
+
+function MogScoreService.completeTask(player: Player, taskId: string)
+	local def = TaskConfig[taskId]
+	if not def then
+		return false, "unknown task"
+	end
+
+	local data = PlayerDataStore.get(player)
+	if not data then
+		return false, "data not loaded"
+	end
+
+	local lastCompleted = data.taskCooldowns[taskId]
+	local now = os.time()
+	if lastCompleted and (now - lastCompleted) < def.cooldownSeconds then
+		return false, "on cooldown"
+	end
+
+	local bonus = getGrindRateBonus(data)
+	local reward = def.mogScoreReward * (1 + bonus)
+
+	data.mogScore += reward
+	data.taskCooldowns[taskId] = now
+
+	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
+
+	return true, data.mogScore
+end
+
+completeTaskRemote.OnServerEvent:Connect(function(player, taskId)
+	if type(taskId) ~= "string" then
+		return
+	end
+	MogScoreService.completeTask(player, taskId)
+end)
+
+function MogScoreService.getMogScore(player: Player): number
+	local data = PlayerDataStore.get(player)
+	return data and data.mogScore or 0
+end
+
+return MogScoreService

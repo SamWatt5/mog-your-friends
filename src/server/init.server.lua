@@ -2,6 +2,9 @@
 -- RemoteEvent connections and kicks off any background loops.
 
 require(script.DataStore.PlayerDataStore)
+require(script.Monetization.ReceiptService)
+require(script.Currency.CurrencyService)
+require(script.Currency.BoostService)
 require(script.MogScore.MogScoreService)
 require(script.AuraGacha.AuraGachaService)
 require(script.AuraGacha.InventoryService)

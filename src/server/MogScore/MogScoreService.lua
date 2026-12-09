@@ -12,6 +12,8 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local AvatarMorphService = require(script.Parent.Parent.AvatarMorph.AvatarMorphService)
 local LeaderboardService = require(script.Parent.Parent.Leaderboard.LeaderboardService)
+local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
+local BoostService = require(script.Parent.Parent.Currency.BoostService)
 
 local MogScoreService = {}
 
@@ -35,14 +37,14 @@ local function sumEquippedStat(data, stat: string): number
 end
 
 local function getGrindRateBonus(data): number
-	return sumEquippedStat(data, "grindRate")
+	return sumEquippedStat(data, "grindRate") + BoostService.getBonus(data, "grindRate")
 end
 
 local function getDecayMultiplier(data): number
 	if not data.decayUntil or os.time() >= data.decayUntil then
 		return 1
 	end
-	local resistance = sumEquippedStat(data, "decayResistance")
+	local resistance = sumEquippedStat(data, "decayResistance") + BoostService.getBonus(data, "decayResistance")
 	local penalty = math.clamp(BASE_DECAY_PENALTY * (1 - resistance), 0, BASE_DECAY_PENALTY)
 	return 1 - penalty
 end
@@ -73,6 +75,7 @@ function MogScoreService.completeTask(player: Player, taskId: string)
 	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
 	AvatarMorphService.refresh(player)
 	LeaderboardService.updatePlayer(player)
+	CurrencyService.addClout(player, def.cloutReward)
 
 	return true, data.mogScore
 end

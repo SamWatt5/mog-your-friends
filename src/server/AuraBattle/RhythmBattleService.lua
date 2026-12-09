@@ -17,6 +17,7 @@ local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+local BoostService = require(script.Parent.Parent.Currency.BoostService)
 
 local RhythmBattleService = {}
 
@@ -57,7 +58,7 @@ local function getHitWindowBonus(data): number
 			bonus += def.effect.baseValue * rarity.statMultiplier
 		end
 	end
-	return bonus
+	return bonus + BoostService.getBonus(data, "battleHitWindow")
 end
 
 local function applyLossDebuff(player: Player)

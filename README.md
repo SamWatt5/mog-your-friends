@@ -24,28 +24,41 @@ players to Aura Battles to drain their aura in front of a crowd.
 ```
 src/
   server/            -> ServerScriptService.Server
-    DataStore/       -- PlayerDataStore: load/save/autosave
-    MogScore/        -- grind loop: task completion -> Mog Score
-    AuraGacha/        -- capsule rolls, pity, Robux premium capsules
-    AuraBattle/       -- stare-down duel (server-authoritative timing)
+    DataStore/        -- PlayerDataStore: load/save/autosave
+    Monetization/      -- ReceiptService: single ProcessReceipt dispatcher
+    Currency/          -- CurrencyService (Clout), BoostService (timed buffs)
+    MogScore/          -- grind loop: task completion -> Mog Score + Clout
+    AuraGacha/         -- capsule rolls, pity, inventory/equip
+    AuraBattle/         -- stare-down duel + FNF-style rhythm duel
+    AvatarMorph/       -- scales/glows the character per Mog Score tier
+    Leaderboard/       -- global top-20 Mog Score (OrderedDataStore)
+    NearbyInteraction/ -- ProximityPrompt menu to battle/trade a nearby player
+    Trading/           -- p2p Aura trading
   client/            -> StarterPlayer.StarterPlayerScripts.Client
-    BattleMinigame/   -- client side of Aura Battle duels
-    UI/               -- programmatically-built GUI (HUD, tasks, gacha,
-                          inventory, battle prompt) -- see client/UI/README.md
+    BattleMinigame/    -- stare-down + rhythm battle client/visuals
+    NearbyInteraction/ -- client-side menu for the ProximityPrompt above
+    UI/                -- programmatically-built GUI (HUD, tasks, gacha,
+                          inventory, leaderboard, trading, shop, battle
+                          prompt) -- see client/UI/README.md
   shared/            -> ReplicatedStorage.Shared
-    Config/           -- RarityConfig, AuraCatalog, TaskConfig, TierConfig
-    Net.lua           -- RemoteEvent registry
+    Config/            -- Rarity/Aura/Task/Tier/Boost/CloutPack configs
+    Net.lua            -- RemoteEvent registry
 ```
 
 ## Status / next steps
 
-- [x] Build the core GUI (HUD, task buttons, gacha, inventory, battle
-      prompt) -- built programmatically in `client/UI`, not in Studio.
-- [ ] Leaderboard UI.
-- [ ] Avatar morph visuals tied to Mog Score tiers.
-- [ ] Create real Developer Product IDs and fill in
-      `AuraGachaService.ROBUX_PRODUCT_IDS`.
+- [x] Core GUI (HUD, tasks, gacha, inventory, battle prompt).
+- [x] Leaderboard (backend + UI).
+- [x] Avatar morph visuals tied to Mog Score tiers.
+- [x] FNF-style rhythm duel alongside the stare-down.
+- [x] Aura trading between players (daily cap, Robux gamepass bypass --
+      no literal "cut" since Roblox can't tax a free p2p swap).
+- [x] Clout currency: earned from tasks, spent on gacha + boosts, buyable
+      with Robux via `CloutPackConfig`.
+- [ ] Create real Developer Product/Gamepass IDs and fill in the `0`
+      placeholders: `AuraGachaService.ROBUX_PRODUCT_IDS`,
+      `CloutPackConfig`, `BoostConfig`, `TradingService`'s gamepass id.
 - [ ] Decide on the loss-debuff tone (humiliating/funny vs. softened) —
       affects PR risk, see project notes.
-- [ ] FNF-style rhythm duel as a "ranked" mode alongside the stare-down.
-- [ ] Aura trading between players (Robux cut per trade).
+- [ ] Nothing has run in actual Studio yet -- everything above is
+      untested beyond reading the code.

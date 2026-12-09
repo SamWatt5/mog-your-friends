@@ -1,25 +1,29 @@
 -- Opens Aura capsules: weighted rarity roll + pity counter, grants the
--- resulting Aura to the player's inventory. Standard capsules are bought
--- with in-game currency; Premium capsules are gated behind a Robux
--- developer product (see ROBUX_PRODUCT_IDS) and get better odds.
+-- resulting Aura to the player's inventory. Standard capsules cost Clout
+-- (see Currency/CurrencyService.lua); Premium capsules are gated behind a
+-- Robux developer product (see ROBUX_PRODUCT_IDS) and get better odds.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local MarketplaceService = game:GetService("MarketplaceService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+local ReceiptService = require(script.Parent.Parent.Monetization.ReceiptService)
+local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
+local BoostService = require(script.Parent.Parent.Currency.BoostService)
 
 local AuraGachaService = {}
 
--- Fill these in with real Developer Product IDs once created in the
+-- Fill this in with the real Developer Product ID once created in the
 -- Roblox Creator Dashboard.
 local ROBUX_PRODUCT_IDS = {
 	PremiumCapsule = 0,
-	LuckBoost = 0,
 }
+
+-- Clout cost to open a Standard capsule; Premium ones are Robux-only.
+local STANDARD_CAPSULE_COST = 50
 
 local PITY_THRESHOLD = {
 	Standard = 40, -- guaranteed Rare+ after this many opens without one
@@ -95,7 +99,7 @@ local function getLuckBonus(data): number
 			bonus += def.effect.baseValue * rarity.statMultiplier
 		end
 	end
-	return bonus
+	return bonus + BoostService.getBonus(data, "gachaLuck")
 end
 
 function AuraGachaService.openCapsule(player: Player, capsuleType: string)
@@ -135,28 +139,22 @@ function AuraGachaService.openCapsule(player: Player, capsuleType: string)
 	return true, auraId
 end
 
--- Standard capsules: paid with in-game currency, validated server-side
--- by whatever currency service tracks that balance (left as an extension
--- point since Mog Score itself isn't spent here).
+-- Standard capsules: paid with Clout.
 openCapsuleRemote.OnServerEvent:Connect(function(player, capsuleType)
 	if capsuleType ~= "Standard" then
+		return
+	end
+	if not CurrencyService.spendClout(player, STANDARD_CAPSULE_COST) then
 		return
 	end
 	AuraGachaService.openCapsule(player, "Standard")
 end)
 
 -- Premium capsules: only ever granted after a verified Robux purchase.
-MarketplaceService.ProcessReceipt = function(receiptInfo)
-	local player = game:GetService("Players"):GetPlayerByUserId(receiptInfo.PlayerId)
-	if not player then
-		return Enum.ProductPurchaseDecision.NotProcessedYet
-	end
-
-	if receiptInfo.ProductId == ROBUX_PRODUCT_IDS.PremiumCapsule then
+if ROBUX_PRODUCT_IDS.PremiumCapsule ~= 0 then
+	ReceiptService.registerHandler(ROBUX_PRODUCT_IDS.PremiumCapsule, function(player)
 		AuraGachaService.openCapsule(player, "Premium")
-	end
-
-	return Enum.ProductPurchaseDecision.PurchaseGranted
+	end)
 end
 
 return AuraGachaService

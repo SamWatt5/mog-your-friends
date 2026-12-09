@@ -14,6 +14,9 @@ local PlayerDataStore = {}
 
 local DEFAULT_DATA = {
 	mogScore = 0,
+	clout = 0, -- spendable currency: see Currency/CurrencyService.lua
+	activeBoosts = {}, -- list of { boostId, expiresAt }, see Currency/BoostService.lua
+	processedPurchaseIds = {}, -- recent Robux receipt ids, see Monetization/ReceiptService.lua
 	taskCooldowns = {}, -- [taskId] = unix timestamp last completed
 	inventory = {}, -- list of Aura ids owned
 	equipped = {}, -- up to 3 Aura ids

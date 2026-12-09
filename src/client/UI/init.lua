@@ -13,6 +13,7 @@ local InventoryPanel = require(script.InventoryPanel)
 local BattlePrompt = require(script.BattlePrompt)
 local LeaderboardPanel = require(script.LeaderboardPanel)
 local TradingPanel = require(script.TradingPanel)
+local ShopPanel = require(script.ShopPanel)
 
 local UI = {}
 
@@ -32,6 +33,7 @@ function UI.init()
 	BattlePrompt.init(screenGui)
 	LeaderboardPanel.init(screenGui)
 	TradingPanel.init(screenGui)
+	ShopPanel.init(screenGui)
 end
 
 UI.init()

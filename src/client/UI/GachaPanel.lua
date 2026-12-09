@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Net = require(ReplicatedStorage.Shared.Net)
 local AuraCatalog = require(ReplicatedStorage.Shared.Config.AuraCatalog)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local openCapsuleRemote = Net.get("OpenCapsule")
 local capsuleResultRemote = Net.get("CapsuleResult")
@@ -18,36 +19,30 @@ local POPUP_SECONDS = 3
 function GachaPanel.init(screenGui: ScreenGui)
 	local frame = Instance.new("Frame")
 	frame.Name = "GachaPanel"
-	frame.Size = UDim2.new(0, 220, 0, 50)
-	frame.Position = UDim2.new(0, 10, 0, 300)
-	frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-	frame.BackgroundTransparency = 0.2
-	frame.BorderSizePixel = 0
+	frame.Size = UDim2.new(0, 220, 0, 54)
+	frame.Position = UDim2.new(0, 10, 0, 326)
 	frame.Parent = screenGui
+	UITheme.tag(frame, UITheme.Tags.Panel)
 
 	local button = Instance.new("TextButton")
 	button.Name = "OpenCapsule"
 	button.Size = UDim2.new(1, -12, 1, -12)
 	button.Position = UDim2.new(0, 6, 0, 6)
-	button.BackgroundColor3 = Color3.fromRGB(120, 90, 50)
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 16
-	button.TextColor3 = Color3.fromRGB(255, 255, 255)
+	button.TextSize = 15
 	button.Text = "Open Standard Capsule"
 	button.Parent = frame
+	UITheme.tag(button, UITheme.Tags.PrimaryButton)
 
 	local popup = Instance.new("TextLabel")
 	popup.Name = "ResultPopup"
 	popup.Size = UDim2.new(0, 260, 0, 60)
-	popup.Position = UDim2.new(0, 240, 0, 300)
-	popup.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-	popup.BackgroundTransparency = 0.1
-	popup.BorderSizePixel = 0
+	popup.Position = UDim2.new(0, 240, 0, 326)
 	popup.Font = Enum.Font.GothamBold
 	popup.TextSize = 18
 	popup.TextWrapped = true
 	popup.Visible = false
 	popup.Parent = screenGui
+	UITheme.tag(popup, UITheme.Tags.Panel)
 
 	button.MouseButton1Click:Connect(function()
 		openCapsuleRemote:FireServer("Standard")

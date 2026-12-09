@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local rhythmChartRemote = Net.get("RhythmChart")
 local rhythmGoRemote = Net.get("RhythmGo")
@@ -36,18 +37,19 @@ local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "RhythmBattleUI"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
+UITheme.apply(screenGui)
 
 local highway = Instance.new("Frame")
 highway.Name = "NoteHighway"
 highway.Size = UDim2.new(0, 140, 0, 480)
 highway.Position = UDim2.new(0.5, -70, 0.18, 0)
-highway.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-highway.BackgroundTransparency = 0.35
-highway.BorderSizePixel = 0
+highway.BackgroundColor3 = UITheme.Colors.Background
+highway.BackgroundTransparency = 0.2
 highway.ClipsDescendants = true
 highway.Visible = false
 highway.ZIndex = 90
 highway.Parent = screenGui
+UITheme.tag(highway, UITheme.Tags.Panel)
 
 local hitLine = Instance.new("Frame")
 hitLine.Name = "HitLine"
@@ -62,15 +64,13 @@ local resultBanner = Instance.new("TextLabel")
 resultBanner.Name = "RhythmResultBanner"
 resultBanner.Size = UDim2.new(0, 500, 0, 60)
 resultBanner.Position = UDim2.new(0.5, -250, 0.18, 0)
-resultBanner.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-resultBanner.BackgroundTransparency = 0.1
-resultBanner.BorderSizePixel = 0
 resultBanner.Font = Enum.Font.GothamBold
 resultBanner.TextSize = 22
-resultBanner.TextColor3 = Color3.fromRGB(255, 255, 255)
+resultBanner.TextColor3 = UITheme.Colors.TextPrimary
 resultBanner.Visible = false
 resultBanner.ZIndex = 100
 resultBanner.Parent = screenGui
+UITheme.tag(resultBanner, UITheme.Tags.Panel)
 
 local currentChart: { number }? = nil
 local goClock: number? = nil
@@ -99,11 +99,16 @@ local function buildNoteFrame(): Frame
 	frame.Size = UDim2.new(1, -16, 0, 26)
 	frame.Position = UDim2.new(0.5, 0, 0, 0)
 	frame.AnchorPoint = Vector2.new(0.5, 0)
-	frame.BackgroundColor3 = Color3.fromRGB(230, 170, 30)
+	frame.BackgroundColor3 = UITheme.Colors.Gold
 	frame.BorderSizePixel = 0
 	frame.Visible = false
 	frame.ZIndex = 91
 	frame.Parent = highway
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = frame
+
 	return frame
 end
 
@@ -176,8 +181,9 @@ rhythmGoRemote.OnClientEvent:Connect(function()
 		if bestNote then
 			bestNote.resolved = true
 			local hit = bestOffset <= APPROX_HIT_WINDOW
-			flashHitLine(hit and Color3.fromRGB(80, 230, 120) or Color3.fromRGB(230, 70, 70))
-			bestNote.frame.BackgroundColor3 = hit and Color3.fromRGB(80, 230, 120) or Color3.fromRGB(230, 70, 70)
+			local flashColor = hit and UITheme.Colors.Success or UITheme.Colors.Danger
+			flashHitLine(flashColor)
+			bestNote.frame.BackgroundColor3 = flashColor
 		end
 	end)
 

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local battleGoRemote = Net.get("BattleGo")
 local battleResultRemote = Net.get("BattleResult")
@@ -33,7 +34,8 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	goLabel.BackgroundTransparency = 1
 	goLabel.Font = Enum.Font.GothamBold
 	goLabel.TextSize = 72
-	goLabel.TextColor3 = Color3.fromRGB(20, 20, 20)
+	goLabel.TextColor3 = UITheme.Colors.Magenta
+	goLabel.TextStrokeTransparency = 0.5
 	goLabel.Text = "CLICK NOW"
 	goLabel.ZIndex = 101
 	goLabel.Parent = flash
@@ -42,15 +44,13 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	banner.Name = "ResultBanner"
 	banner.Size = UDim2.new(0, 500, 0, 60)
 	banner.Position = UDim2.new(0.5, -250, 0.1, 0)
-	banner.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-	banner.BackgroundTransparency = 0.1
-	banner.BorderSizePixel = 0
 	banner.Font = Enum.Font.GothamBold
 	banner.TextSize = 24
-	banner.TextColor3 = Color3.fromRGB(255, 255, 255)
+	banner.TextColor3 = UITheme.Colors.TextPrimary
 	banner.Visible = false
 	banner.ZIndex = 100
 	banner.Parent = screenGui
+	UITheme.tag(banner, UITheme.Tags.Panel)
 
 	local awaitingInput = false
 	local inputConnection: RBXScriptConnection? = nil

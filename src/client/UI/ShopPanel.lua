@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Net = require(ReplicatedStorage.Shared.Net)
 local CloutPackConfig = require(ReplicatedStorage.Shared.Config.CloutPackConfig)
 local BoostConfig = require(ReplicatedStorage.Shared.Config.BoostConfig)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local buyBoostRemote = Net.get("BuyBoost")
 local boostsUpdatedRemote = Net.get("BoostsUpdated")
@@ -24,41 +25,38 @@ local function buildSectionLabel(parent: Instance, text: string)
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -8, 0, 20)
 	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 14
-	label.TextColor3 = Color3.fromRGB(200, 200, 200)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = text
 	label.Parent = parent
+	UITheme.tag(label, UITheme.Tags.SectionLabel)
 end
 
 local function buildRow(parent: Instance, name: string, buttons: { { text: string, onClick: () -> () } })
 	local row = Instance.new("Frame")
 	row.Size = UDim2.new(1, -8, 0, 32)
-	row.BackgroundTransparency = 1
 	row.Parent = parent
+	UITheme.tag(row, UITheme.Tags.Card)
 
 	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(1, -90 * #buttons, 1, 0)
+	nameLabel.Size = UDim2.new(1, -90 * #buttons - 8, 1, 0)
+	nameLabel.Position = UDim2.new(0, 8, 0, 0)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.Gotham
 	nameLabel.TextSize = 13
 	nameLabel.TextWrapped = true
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	nameLabel.TextColor3 = UITheme.Colors.TextPrimary
 	nameLabel.Text = name
 	nameLabel.Parent = row
 
 	for i, btn in buttons do
 		local button = Instance.new("TextButton")
-		button.Size = UDim2.new(0, 84, 1, 0)
-		button.Position = UDim2.new(1, -84 * (#buttons - i + 1), 0, 0)
-		button.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
-		button.Font = Enum.Font.Gotham
+		button.Size = UDim2.new(0, 80, 0, 24)
+		button.Position = UDim2.new(1, -84 * (#buttons - i + 1), 0.5, -12)
 		button.TextSize = 12
-		button.TextColor3 = Color3.fromRGB(255, 255, 255)
 		button.Text = btn.text
 		button.Parent = row
+		UITheme.tag(button, UITheme.Tags.PrimaryButton)
 
 		button.MouseButton1Click:Connect(btn.onClick)
 	end
@@ -68,32 +66,26 @@ function ShopPanel.init(screenGui: ScreenGui)
 	local toggleButton = Instance.new("TextButton")
 	toggleButton.Name = "ShopToggle"
 	toggleButton.Size = UDim2.new(0, 120, 0, 36)
-	toggleButton.Position = UDim2.new(0, 10, 0, 460)
-	toggleButton.BackgroundColor3 = Color3.fromRGB(110, 70, 100)
-	toggleButton.Font = Enum.Font.GothamBold
-	toggleButton.TextSize = 16
-	toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+	toggleButton.Position = UDim2.new(0, 10, 0, 482)
+	toggleButton.TextSize = 15
 	toggleButton.Text = "Shop"
 	toggleButton.Parent = screenGui
+	UITheme.tag(toggleButton, UITheme.Tags.ToggleButton)
 
 	local panel = Instance.new("Frame")
 	panel.Name = "ShopPanel"
 	panel.Size = UDim2.new(0, 320, 0, 420)
-	panel.Position = UDim2.new(0, 140, 0, 460)
-	panel.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-	panel.BackgroundTransparency = 0.1
-	panel.BorderSizePixel = 0
+	panel.Position = UDim2.new(0, 140, 0, 482)
 	panel.Visible = false
 	panel.Parent = screenGui
+	UITheme.tag(panel, UITheme.Tags.Panel)
 
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.new(1, 0, 0, 26)
 	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 16
-	title.TextColor3 = Color3.fromRGB(255, 255, 255)
 	title.Text = "Shop"
 	title.Parent = panel
+	UITheme.tag(title, UITheme.Tags.Title)
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Size = UDim2.new(1, 0, 1, -26)
@@ -154,11 +146,12 @@ function ShopPanel.init(screenGui: ScreenGui)
 
 		local status = Instance.new("TextLabel")
 		status.Size = UDim2.new(1, -8, 0, 16)
+		status.Position = UDim2.new(0, 8, 0, 0)
 		status.BackgroundTransparency = 1
 		status.Font = Enum.Font.Gotham
 		status.TextSize = 11
 		status.TextXAlignment = Enum.TextXAlignment.Left
-		status.TextColor3 = Color3.fromRGB(120, 230, 150)
+		status.TextColor3 = UITheme.Colors.Success
 		status.Text = ""
 		status.Visible = false
 		status.Parent = scroll

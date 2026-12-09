@@ -38,14 +38,13 @@ battleGoRemote.OnClientEvent:Connect(function()
 	awaitingReaction = true
 	goClock = os.clock()
 
-	-- TODO: swap for a proper on-screen prompt once the UI exists;
-	-- any tap/click/key counts as the reaction for now.
+	-- Any tap/click/key counts as the reaction; BattlePrompt.lua owns the
+	-- on-screen flash/prompt for this same BattleGo signal.
 	inputConnection = UserInputService.InputBegan:Connect(onInput)
 end)
 
-battleResultRemote.OnClientEvent:Connect(function(winnerUserId, loserUserId)
-	-- TODO: hook up the aura-drain VFX and result banner here.
-	print(("Aura Battle result: winner=%d loser=%d"):format(winnerUserId, loserUserId))
-end)
+-- BattlePrompt.lua owns the result banner for this same BattleResult signal;
+-- nothing left for this controller to do once the reaction is reported.
+battleResultRemote.OnClientEvent:Connect(function() end)
 
 return StareDownController

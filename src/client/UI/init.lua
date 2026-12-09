@@ -5,6 +5,9 @@
 -- this whole folder a LocalScript instead, which require() can't touch.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local HUD = require(script.HUD)
 local TaskPanel = require(script.TaskPanel)
@@ -25,6 +28,7 @@ function UI.init()
 	screenGui.Name = "MogUI"
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = playerGui
+	UITheme.apply(screenGui)
 
 	HUD.init(screenGui)
 	TaskPanel.init(screenGui)

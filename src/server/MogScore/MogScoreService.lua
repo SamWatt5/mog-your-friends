@@ -11,6 +11,7 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local AvatarMorphService = require(script.Parent.Parent.AvatarMorph.AvatarMorphService)
+local LeaderboardService = require(script.Parent.Parent.Leaderboard.LeaderboardService)
 
 local MogScoreService = {}
 
@@ -71,6 +72,7 @@ function MogScoreService.completeTask(player: Player, taskId: string)
 
 	mogScoreUpdatedRemote:FireClient(player, data.mogScore)
 	AvatarMorphService.refresh(player)
+	LeaderboardService.updatePlayer(player)
 
 	return true, data.mogScore
 end

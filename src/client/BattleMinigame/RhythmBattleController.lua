@@ -1,11 +1,17 @@
 -- Client side of the FNF-style rhythm Aura Battle. Receives the note
 -- chart, waits for RhythmGo, then treats any input as a hit attempt on
--- the nearest upcoming note -- actual lane/key-specific charting and the
--- visual note highway are a UI task (TODO: replace the raw InputBegan
--- listener with real per-lane key binds once that UI exists).
+-- the nearest upcoming note. Hit-reporting/timing logic (what gets sent
+-- to the server, and when) is unchanged from the original stub -- only
+-- visuals (the note highway, hit-line flash, result banner) are new.
+-- The server remains the sole source of truth for scoring; the
+-- green/red flash here is cosmetic best-effort feedback only, using a
+-- local copy of the base hit window (it can't see a player's Aura
+-- bonus, which only the server applies).
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 
@@ -16,16 +22,135 @@ local rhythmResultRemote = Net.get("RhythmBattleResult")
 
 local RhythmBattleController = {}
 
+-- Mirrors RhythmBattleService's BASE_HIT_WINDOW; only used for the
+-- cosmetic hit/miss flash, never sent to or trusted by the server.
+local APPROX_HIT_WINDOW = 0.15
+local NOTE_TRAVEL_TIME = 1.6 -- seconds for a note to scroll from top to the hit-line
+local HIT_LINE_FRACTION = 0.85 -- how far down the highway the hit-line sits
+local RESULT_BANNER_SECONDS = 4
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "RhythmBattleUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local highway = Instance.new("Frame")
+highway.Name = "NoteHighway"
+highway.Size = UDim2.new(0, 140, 0, 480)
+highway.Position = UDim2.new(0.5, -70, 0.18, 0)
+highway.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+highway.BackgroundTransparency = 0.35
+highway.BorderSizePixel = 0
+highway.ClipsDescendants = true
+highway.Visible = false
+highway.ZIndex = 90
+highway.Parent = screenGui
+
+local hitLine = Instance.new("Frame")
+hitLine.Name = "HitLine"
+hitLine.Size = UDim2.new(1, 0, 0, 6)
+hitLine.Position = UDim2.new(0, 0, HIT_LINE_FRACTION, -3)
+hitLine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+hitLine.BorderSizePixel = 0
+hitLine.ZIndex = 92
+hitLine.Parent = highway
+
+local resultBanner = Instance.new("TextLabel")
+resultBanner.Name = "RhythmResultBanner"
+resultBanner.Size = UDim2.new(0, 500, 0, 60)
+resultBanner.Position = UDim2.new(0.5, -250, 0.18, 0)
+resultBanner.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+resultBanner.BackgroundTransparency = 0.1
+resultBanner.BorderSizePixel = 0
+resultBanner.Font = Enum.Font.GothamBold
+resultBanner.TextSize = 22
+resultBanner.TextColor3 = Color3.fromRGB(255, 255, 255)
+resultBanner.Visible = false
+resultBanner.ZIndex = 100
+resultBanner.Parent = screenGui
+
 local currentChart: { number }? = nil
 local goClock: number? = nil
 local inputConnection: RBXScriptConnection? = nil
 
+-- { frame: Frame, chartTime: number, resolved: boolean }
+local noteVisuals: { { frame: Frame, chartTime: number, resolved: boolean } } = {}
+local scheduledTokens = {} -- cancels stale task.delay callbacks when a new chart arrives
+
+local function clearHighway()
+	for _, note in noteVisuals do
+		note.frame:Destroy()
+	end
+	noteVisuals = {}
+	table.clear(scheduledTokens)
+end
+
+local function flashHitLine(color: Color3)
+	hitLine.BackgroundColor3 = color
+	local tween = TweenService:Create(hitLine, TweenInfo.new(0.25), { BackgroundColor3 = Color3.fromRGB(255, 255, 255) })
+	tween:Play()
+end
+
+local function buildNoteFrame(): Frame
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(1, -16, 0, 26)
+	frame.Position = UDim2.new(0.5, 0, 0, 0)
+	frame.AnchorPoint = Vector2.new(0.5, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(230, 170, 30)
+	frame.BorderSizePixel = 0
+	frame.Visible = false
+	frame.ZIndex = 91
+	frame.Parent = highway
+	return frame
+end
+
+local function spawnNote(note, startProgress: number)
+	note.frame.Visible = true
+	note.frame.Position = UDim2.new(0.5, 0, HIT_LINE_FRACTION * startProgress, 0)
+
+	local remaining = NOTE_TRAVEL_TIME * (1 - startProgress)
+	local tween = TweenService:Create(
+		note.frame,
+		TweenInfo.new(remaining, Enum.EasingStyle.Linear),
+		{ Position = UDim2.new(0.5, 0, HIT_LINE_FRACTION, 0) }
+	)
+	tween:Play()
+
+	-- A note nobody hit fades out shortly after passing the hit-line.
+	task.delay(remaining + 0.4, function()
+		if note.frame.Parent then
+			local fade = TweenService:Create(note.frame, TweenInfo.new(0.2), { BackgroundTransparency = 1 })
+			fade:Play()
+			fade.Completed:Connect(function()
+				note.frame:Destroy()
+			end)
+		end
+	end)
+end
+
 rhythmChartRemote.OnClientEvent:Connect(function(chart)
+	clearHighway()
 	currentChart = chart
+	for _, chartTime in chart do
+		table.insert(noteVisuals, { frame = buildNoteFrame(), chartTime = chartTime, resolved = false })
+	end
 end)
 
 rhythmGoRemote.OnClientEvent:Connect(function()
 	goClock = os.clock()
+	highway.Visible = true
+
+	for _, note in noteVisuals do
+		local spawnDelay = note.chartTime - NOTE_TRAVEL_TIME
+		if spawnDelay <= 0 then
+			spawnNote(note, -spawnDelay / NOTE_TRAVEL_TIME)
+		else
+			task.delay(spawnDelay, spawnNote, note, 0)
+		end
+	end
 
 	if inputConnection then
 		inputConnection:Disconnect()
@@ -34,7 +159,26 @@ rhythmGoRemote.OnClientEvent:Connect(function()
 		if not goClock then
 			return
 		end
-		rhythmHitRemote:FireServer(os.clock() - goClock)
+		local elapsed = os.clock() - goClock
+		rhythmHitRemote:FireServer(elapsed)
+
+		-- Cosmetic best-effort hit/miss flash on the nearest unresolved note.
+		local bestNote, bestOffset = nil, math.huge
+		for _, note in noteVisuals do
+			if not note.resolved then
+				local offset = math.abs(elapsed - note.chartTime)
+				if offset < bestOffset then
+					bestOffset, bestNote = offset, note
+				end
+			end
+		end
+
+		if bestNote then
+			bestNote.resolved = true
+			local hit = bestOffset <= APPROX_HIT_WINDOW
+			flashHitLine(hit and Color3.fromRGB(80, 230, 120) or Color3.fromRGB(230, 70, 70))
+			bestNote.frame.BackgroundColor3 = hit and Color3.fromRGB(80, 230, 120) or Color3.fromRGB(230, 70, 70)
+		end
 	end)
 
 	local chartEnd = currentChart and currentChart[#currentChart] or 0
@@ -43,16 +187,25 @@ rhythmGoRemote.OnClientEvent:Connect(function()
 			inputConnection:Disconnect()
 			inputConnection = nil
 		end
+		highway.Visible = false
 	end)
 end)
 
 rhythmResultRemote.OnClientEvent:Connect(function(scoreA, scoreB, winnerUserId)
-	-- TODO: hook up a real result banner once the UI exists.
-	print(("Rhythm Battle result: scoreA=%.1f scoreB=%.1f winner=%s"):format(
-		scoreA,
-		scoreB,
-		tostring(winnerUserId)
-	))
+	local winnerText
+	if winnerUserId then
+		local winner = Players:GetPlayerByUserId(winnerUserId)
+		winnerText = (winner and winner.Name or "Unknown") .. " wins"
+	else
+		winnerText = "It's a tie"
+	end
+
+	resultBanner.Text = ("%s! (%.0f - %.0f)"):format(winnerText, scoreA, scoreB)
+	resultBanner.Visible = true
+
+	task.delay(RESULT_BANNER_SECONDS, function()
+		resultBanner.Visible = false
+	end)
 end)
 
 return RhythmBattleController

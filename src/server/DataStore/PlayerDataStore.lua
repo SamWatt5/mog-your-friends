@@ -37,6 +37,7 @@ local DEFAULT_DATA = {
 	indexMilestones = {}, -- ["c3"] = true, Index milestones paid, see Progression/IndexRewardService.lua
 	autoGrindEnabled = true, -- Auto-Grind gamepass toggle, see Monetization/GamepassService.lua
 	tutorialStep = 1, -- 1..4 current step, 5 done, 0 skipped; see Progression/TutorialService.lua
+	mogOffWins = 0, -- MOG OFF boss fights won, see Events/MogOffService.lua
 }
 
 local cache: { [number]: typeof(DEFAULT_DATA) } = {}

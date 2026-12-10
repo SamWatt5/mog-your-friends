@@ -171,6 +171,20 @@ commands.index = function(player, count)
 	InventoryService.sendInventory(player)
 end
 
+-- mogoff [start|end|win]: start the MOG OFF boss now (default), abort it (no rewards),
+-- or knock the boss to 0 HP mid-fight (credited to you) to test the victory payout.
+commands.mogoff = function(player, sub)
+	local MogOffService = server("Events", "MogOffService")
+	sub = if type(sub) == "string" then string.lower(sub) else "start"
+	if sub == "end" or sub == "stop" then
+		MogOffService.stop()
+	elseif sub == "win" then
+		MogOffService.devWin(player)
+	else
+		MogOffService.start(true)
+	end
+end
+
 devCommandRemote.OnServerEvent:Connect(function(player, name, ...)
 	local command = commands[name]
 	if command then

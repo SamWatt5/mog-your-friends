@@ -369,7 +369,7 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 	})
 	local hintLabel = Kit.label({
 		Name = "Hint",
-		Size = UDim2.new(1, -70, 0, 20),
+		Size = UDim2.new(1, -230, 0, 20),
 		Position = UDim2.fromOffset(16, 44),
 		Text = qteHint,
 		TextSize = 15,
@@ -381,7 +381,7 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		Name = "Status",
 		Size = UDim2.fromOffset(160, 22),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -16, 0, 44),
+		Position = UDim2.new(1, -60, 0, 44), -- clear of the close button
 		Text = "",
 		TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -460,9 +460,9 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 			maxSize.MaxSize = Vector2.new(640, 560)
 			titleLabel.Size = UDim2.new(1, -70, 0, 34)
 			titleLabel.Position = UDim2.fromOffset(16, 10)
-			hintLabel.Size = UDim2.new(1, -70, 0, 20)
+			hintLabel.Size = UDim2.new(1, -230, 0, 20) -- leave room for Status on the right
 			hintLabel.Position = UDim2.fromOffset(16, 44)
-			status.Position = UDim2.new(1, -16, 0, 44)
+			status.Position = UDim2.new(1, -60, 0, 44)
 			timerBack.Position = UDim2.fromOffset(16, 72)
 			area.Size = UDim2.new(1, -24, 1, -98)
 			area.Position = UDim2.fromOffset(12, 88)
@@ -491,9 +491,9 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		window.Position = windowHome
 		titleLabel.Size = UDim2.new(1, -70, 0, 26)
 		titleLabel.Position = UDim2.fromOffset(14, 6)
-		hintLabel.Size = UDim2.new(1, -190, 0, 16)
+		hintLabel.Size = UDim2.new(1, -230, 0, 16)
 		hintLabel.Position = UDim2.fromOffset(14, 33)
-		status.Position = UDim2.new(1, -14, 0, 31)
+		status.Position = UDim2.new(1, -56, 0, 31)
 		timerBack.Position = UDim2.fromOffset(14, 53)
 		area.Size = UDim2.new(1, -20, 1, -70)
 		area.Position = UDim2.fromOffset(10, 64)

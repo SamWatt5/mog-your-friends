@@ -37,7 +37,7 @@ type Sheep = {
 
 local CountSheep = {}
 CountSheep.title = "Count the Sheep"
-CountSheep.hint = "Only count sheep wearing 🕶️ - tap as they jump the fence!"
+CountSheep.hint = "Only count sheep wearing shades 😎 - tap as they jump the fence!"
 
 local function rect(parent: Instance, props: { [string]: any }): Frame
 	props.BorderSizePixel = 0

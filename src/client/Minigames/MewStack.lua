@@ -141,7 +141,7 @@ function MewStack.run(ctx): number
 		local speed = SPEEDS[drop] or SPEEDS[#SPEEDS]
 		local moving = block(stage, left, top, width, TONGUE)
 		Kit.pop(moving, 0.7)
-		ctx.setStatus(("LAYER %d/%d"):format(drop, DROPS))
+		ctx.setStatus(("BLOCK %d/%d"):format(drop, DROPS))
 
 		pressed = false
 		local waited = 0

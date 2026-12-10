@@ -45,7 +45,7 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 	Kit.label({
 		Size = UDim2.new(1, 0, 0, 22),
 		Text = "DAILY STREAK",
-		TextSize = 14,
+		TextSize = 17,
 		Font = Enum.Font.GothamBlack,
 		TextColor3 = UITheme.Colors.Gold,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -63,19 +63,20 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 	local dayCells = {}
 	for day, reward in RewardConfig.daily do
 		local cell = Kit.new("Frame", { Size = UDim2.fromOffset(78, 96), LayoutOrder = day, Parent = dailyRow }, UITheme.Tags.Card)
+		cell:SetAttribute("KeepStroke", true) -- gold outline marks today over the card art
 		local stroke = Kit.stroke(cell, UITheme.Colors.Violet, 1.5, 0.6)
 		Kit.label({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 4), Text = "Day " .. day, TextSize = 12, TextColor3 = UITheme.Colors.TextSecondary, Parent = cell })
-		Kit.label({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 24), Text = ICONS[reward.kind], TextSize = 28, TextColor3 = UITheme.Colors.Gold, Parent = cell })
+		Kit.label({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 24), Text = ICONS[reward.kind], TextSize = 30, TextColor3 = UITheme.Colors.Gold, Parent = cell })
 		Kit.label({ Size = UDim2.new(1, -6, 0, 32), Position = UDim2.fromOffset(3, 60), Text = rewardText(reward), TextSize = 11, TextWrapped = true, Parent = cell })
 		dayCells[day] = { cell = cell, stroke = stroke }
 	end
 
 	local dailyButton = Kit.button({
-		Size = UDim2.fromOffset(240, 40),
+		Size = UDim2.fromOffset(260, 46),
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 130),
+		Position = UDim2.new(0.5, 0, 0, 128),
 		Text = "Claim Daily",
-		TextSize = 17,
+		TextSize = 20,
 		Parent = content,
 	}, nil, function()
 		claimDailyRemote:FireServer()
@@ -87,7 +88,7 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 		Size = UDim2.new(1, 0, 0, 22),
 		Position = UDim2.fromOffset(0, 186),
 		Text = "PLAYTIME GIFTS  ·  stay online to unlock",
-		TextSize = 14,
+		TextSize = 17,
 		Font = Enum.Font.GothamBlack,
 		TextColor3 = UITheme.Colors.Gold,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -114,7 +115,7 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 		end)
 		Kit.label({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 6), Text = ICONS[gift.reward.kind], TextSize = 28, TextColor3 = UITheme.Colors.Gold, Parent = button })
 		Kit.label({ Size = UDim2.new(1, -6, 0, 28), Position = UDim2.fromOffset(3, 40), Text = rewardText(gift.reward), TextSize = 11, TextWrapped = true, Parent = button })
-		local status = Kit.label({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, -24), Text = "", TextSize = 13, Parent = button })
+		local status = Kit.label({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, -26), Text = "", TextSize = 15, Parent = button })
 		giftButtons[index] = { button = button, status = status, minutes = gift.minutes }
 	end
 
@@ -142,6 +143,10 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 			refs.cell.BackgroundTransparency = done and 0.6 or 0.1
 		end
 		dailyButton.Active = state.canClaimDaily
+		if dailyButton:GetAttribute("Claimable") ~= state.canClaimDaily then
+			dailyButton:SetAttribute("Claimable", state.canClaimDaily)
+			Kit.setVariant(dailyButton, if state.canClaimDaily then UITheme.Tags.PrimaryButton else UITheme.Tags.ToggleButton)
+		end
 		dailyButton.Text = state.canClaimDaily and ("Claim Day %d!"):format(todayDay)
 			or ("Next in %s"):format(Format.duration(state.secondsUntilNextDaily - (os.clock() - state.receivedAt)))
 

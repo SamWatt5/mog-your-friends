@@ -39,39 +39,44 @@ local function buildCapsuleCard(parent: Instance, capsule, order: number)
 		LayoutOrder = order,
 		Parent = parent,
 	}, UITheme.Tags.Card)
-	Kit.stroke(card, capsule.color, 2, 0.3)
+	-- Capsule-colored outline over the card art so each tier reads at a glance.
+	card:SetAttribute("KeepStroke", true)
+	Kit.stroke(card, capsule.color, 3, 0.1)
 
 	local icon = Kit.icon({
-		Size = UDim2.fromOffset(76, 76),
-		Position = UDim2.fromOffset(10, 8),
+		Size = UDim2.fromOffset(84, 84),
+		Position = UDim2.fromOffset(8, 4),
 		TextScaled = true,
 		TextColor3 = capsule.color,
 		Parent = card,
 	}, Art.get("capsule", capsule.id), "💊")
-	Kit.label({
-		Size = UDim2.new(0, 180, 0, 26),
-		Position = UDim2.fromOffset(92, 10),
+	local nameLabel = Kit.label({
+		Size = UDim2.new(0, 200, 0, 28),
+		Position = UDim2.fromOffset(96, 8),
 		Text = capsule.name,
-		TextSize = 20,
-		Font = Enum.Font.GothamBlack,
+		TextSize = 24,
+		Font = UITheme.Fonts.Display,
+		TextColor3 = capsule.color,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = card,
 	})
-	Kit.label({
-		Size = UDim2.new(0, 180, 0, 20),
-		Position = UDim2.fromOffset(92, 36),
+	Kit.textStroke(nameLabel, 2.5)
+	local priceLabel = Kit.label({
+		Size = UDim2.new(0, 200, 0, 22),
+		Position = UDim2.fromOffset(96, 36),
 		Text = capsule.cloutCost and ("$ " .. Format.abbreviate(capsule.cloutCost)) or "Robux",
-		TextSize = 16,
+		TextSize = 19,
 		TextColor3 = UITheme.Colors.Gold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = card,
 	})
+	Kit.textStroke(priceLabel, 2)
 	local pityLabel = Kit.label({
 		Name = "Pity",
 		Size = UDim2.new(0, 200, 0, 18),
-		Position = UDim2.fromOffset(92, 58),
+		Position = UDim2.fromOffset(96, 60),
 		Text = "",
-		TextSize = 12,
+		TextSize = 13,
 		TextColor3 = UITheme.Colors.TextSecondary,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = card,
@@ -89,8 +94,8 @@ local function buildCapsuleCard(parent: Instance, capsule, order: number)
 
 	-- Buy buttons, top-right.
 	local buttons = Kit.new("Frame", {
-		Size = UDim2.fromOffset(200, 40),
-		Position = UDim2.new(1, -212, 0, 14),
+		Size = UDim2.fromOffset(220, 46),
+		Position = UDim2.new(1, -232, 0, 12),
 		BackgroundTransparency = 1,
 		Parent = card,
 	})
@@ -98,16 +103,16 @@ local function buildCapsuleCard(parent: Instance, capsule, order: number)
 	buttonLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 
 	if capsule.cloutCost then
-		Kit.button({ Size = UDim2.fromOffset(90, 40), Text = "Open x1", TextSize = 15, LayoutOrder = 1, Parent = buttons }, nil, function()
+		Kit.button({ Size = UDim2.fromOffset(104, 46), Text = "Open x1", TextSize = 18, LayoutOrder = 1, Parent = buttons }, nil, function()
 			Kit.pop(icon, 0.7)
 			openCapsuleRemote:FireServer(capsule.id, 1)
 		end)
-		Kit.button({ Size = UDim2.fromOffset(90, 40), Text = "Open x3", TextSize = 15, LayoutOrder = 2, Parent = buttons }, nil, function()
+		Kit.button({ Size = UDim2.fromOffset(104, 46), Text = "Open x3", TextSize = 18, LayoutOrder = 2, Parent = buttons }, UITheme.Tags.TabButton, function()
 			Kit.pop(icon, 0.7)
 			openCapsuleRemote:FireServer(capsule.id, 3)
 		end)
 	else
-		Kit.button({ Size = UDim2.fromOffset(120, 40), Text = "Buy (R$)", TextSize = 15, Parent = buttons }, nil, function()
+		Kit.button({ Size = UDim2.fromOffset(130, 46), Text = "Buy (R$)", TextSize = 18, Parent = buttons }, nil, function()
 			promptProductRemote:FireServer("capsule", capsule.id)
 		end)
 	end
@@ -123,7 +128,7 @@ function CapsulePanel.init(_screenGui: ScreenGui)
 	local luckLabel = Kit.label({
 		Size = UDim2.new(1, 0, 0, 20),
 		Text = "",
-		TextSize = 14,
+		TextSize = 16,
 		TextColor3 = UITheme.Colors.Success,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = content,
@@ -164,17 +169,20 @@ function CapsulePanel.init(_screenGui: ScreenGui)
 			if ref then
 				Kit.clear(ref.oddsRow)
 				for order, entry in info.rarities do
+					local rarityDef = RarityConfig[entry.rarity]
+					local rarityColor = rarityDef and rarityDef.color or UITheme.Colors.TextPrimary
 					local chip = Kit.label({
 						Size = UDim2.fromOffset(92, 38),
 						LayoutOrder = order,
 						BackgroundTransparency = 0,
 						BackgroundColor3 = UITheme.Colors.Background,
 						Text = ("%s\n%s"):format(entry.rarity, percentText(entry.percent)),
-						TextSize = 12,
-						TextColor3 = RarityConfig[entry.rarity].color,
+						TextSize = 13,
+						TextColor3 = rarityColor,
 						Parent = ref.oddsRow,
 					})
-					Kit.corner(chip, 6)
+					Kit.corner(chip, 10)
+					Kit.stroke(chip, rarityColor, 2, 0.35)
 				end
 				local remaining = ref.def.pityThreshold - info.pity
 				ref.pityLabel.Text = ("%s+ guaranteed in %d opens"):format(ref.def.pityFloor, math.max(1, remaining))

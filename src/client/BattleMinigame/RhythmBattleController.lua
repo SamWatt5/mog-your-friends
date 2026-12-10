@@ -17,6 +17,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Sound = require(script.Parent.Parent.Sound)
+local TaskAnimator = require(script.Parent.Parent.Animations.TaskAnimator)
 
 local rhythmChartRemote = Net.get("RhythmChart")
 local rhythmGoRemote = Net.get("RhythmGo")
@@ -207,9 +208,11 @@ rhythmResultRemote.OnClientEvent:Connect(function(myScore, theirScore, winnerUse
 	elseif winnerUserId == Players.LocalPlayer.UserId then
 		winnerText = ("YOU MOGGED THEM! +%d Mog"):format(stolen or 0)
 		Sound.play("battleWin")
+		TaskAnimator.emote("emote_mog")
 	else
 		winnerText = ("You got mogged... -%d Mog"):format(stolen or 0)
 		Sound.play("battleLose")
+		TaskAnimator.emote("emote_mogged")
 	end
 
 	resultBanner.Text = ("%s (You %.0f - %.0f Them)"):format(winnerText, myScore, theirScore)

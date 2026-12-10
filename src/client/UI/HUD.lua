@@ -20,66 +20,86 @@ local HUD = {}
 HUD.cloutAnchor = nil :: GuiObject?
 HUD.mogAnchor = nil :: GuiObject?
 
+local CARD_WIDTH = 260
+local CARD_HEIGHT = 70
+
 local function statCard(parent: Instance, order: number, accent: Color3, icon: string, image: string?): (Frame, TextLabel, TextLabel)
 	local card = Kit.new("Frame", {
-		Size = UDim2.fromOffset(250, 64),
+		Size = UDim2.fromOffset(CARD_WIDTH, CARD_HEIGHT),
 		LayoutOrder = order,
 		Parent = parent,
 	}, UITheme.Tags.Panel)
-	Kit.stroke(card, accent, 2, 0.2)
+	-- Glossy pill plate (PS99-style currency counter); flat fallback keeps the accent outline.
+	if not Kit.skin(card, "statPlate") then
+		Kit.stroke(card, accent, 2.5, 0.1)
+	end
 
+	-- Big icon hanging off the left end of the plate.
 	if image then
-		Kit.icon({ Size = UDim2.fromOffset(56, 56), Position = UDim2.fromOffset(4, 4), Parent = card }, image, icon)
+		Kit.icon({
+			Size = UDim2.fromOffset(70, 70),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, -18, 0.5, 0),
+			ZIndex = 3,
+			Parent = card,
+		}, image, icon)
 	else
 		local iconLabel = Kit.label({
-			Size = UDim2.fromOffset(48, 48),
-			Position = UDim2.fromOffset(8, 8),
+			Size = UDim2.fromOffset(52, 52),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, -10, 0.5, 0),
 			BackgroundTransparency = 0,
 			BackgroundColor3 = accent,
 			Text = icon,
-			TextSize = 26,
-			Font = Enum.Font.GothamBlack,
-			TextColor3 = UITheme.Colors.Background,
+			TextSize = 30,
+			Font = UITheme.Fonts.Display,
+			TextColor3 = UITheme.Colors.TextPrimary,
+			ZIndex = 3,
 			Parent = card,
 		})
-		Kit.corner(iconLabel, 12)
+		Kit.corner(iconLabel, 26)
+		Kit.stroke(iconLabel, UITheme.Colors.Outline, 3)
 	end
 
 	local value = Kit.label({
 		Name = "Value",
-		Size = UDim2.new(1, -70, 0, 34),
-		Position = UDim2.fromOffset(64, 4),
+		Size = UDim2.new(1, -74, 0, 30),
+		Position = UDim2.fromOffset(58, 4),
 		Text = "0",
-		TextSize = 28,
-		Font = Enum.Font.GothamBlack,
+		TextSize = 30,
+		Font = UITheme.Fonts.Display,
 		TextColor3 = accent,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2,
 		Parent = card,
 	})
+	Kit.textStroke(value, 3)
 	local sub = Kit.label({
 		Name = "Sub",
-		Size = UDim2.new(1, -70, 0, 20),
-		Position = UDim2.fromOffset(64, 38),
+		Size = UDim2.new(1, -74, 0, 16),
+		Position = UDim2.fromOffset(58, 33),
 		Text = "",
 		TextSize = 14,
-		Font = Enum.Font.GothamBold,
+		Font = UITheme.Fonts.Display,
 		TextColor3 = UITheme.Colors.TextSecondary,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2,
 		Parent = card,
 	})
+	Kit.textStroke(sub, 2)
 	return card, value, sub
 end
 
 function HUD.init(screenGui: ScreenGui)
 	local row = Kit.new("Frame", {
 		Name = "HUD",
-		Size = UDim2.fromOffset(520, 64),
+		Size = UDim2.fromOffset(CARD_WIDTH * 2 + 40, CARD_HEIGHT),
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 10),
 		BackgroundTransparency = 1,
 		Parent = screenGui,
 	})
-	local layout = Kit.list(row, 12, true)
+	local layout = Kit.list(row, 28, true)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
 	local cloutCard, cloutValue, cloutSub = statCard(row, 1, UITheme.Colors.Gold, "$", Art.get("currency", "Clout"))
@@ -89,8 +109,9 @@ function HUD.init(screenGui: ScreenGui)
 
 	-- Progress to next tier, along the bottom edge of the Mog card.
 	local _, setProgress = Kit.progressBar({
-		Size = UDim2.new(1, -16, 0, 5),
-		Position = UDim2.new(0, 8, 1, -9),
+		Size = UDim2.new(1, -78, 0, 12),
+		Position = UDim2.fromOffset(56, 51),
+		ZIndex = 2,
 		Parent = mogCard,
 	}, UITheme.Colors.Magenta)
 

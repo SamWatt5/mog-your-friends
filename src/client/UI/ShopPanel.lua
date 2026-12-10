@@ -48,8 +48,8 @@ function ShopPanel.init(_screenGui: ScreenGui)
 			Size = UDim2.new(1, -8, 0, 24),
 			LayoutOrder = order,
 			Text = text,
-			TextSize = 14,
-			Font = Enum.Font.GothamBlack,
+			TextSize = 18,
+			Font = UITheme.Fonts.Display,
 			TextColor3 = UITheme.Colors.Gold,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Parent = scroll,
@@ -65,13 +65,13 @@ function ShopPanel.init(_screenGui: ScreenGui)
 
 	local boostStatus: { [string]: TextLabel } = {}
 	for i, boost in boosts do
-		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 64), LayoutOrder = 1 + i, Parent = scroll }, UITheme.Tags.Card)
-		Kit.label({ Size = UDim2.fromOffset(52, 64), Text = BOOST_ICONS[boost.id] or "⚡", TextSize = 30, Parent = row })
+		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 70), LayoutOrder = 1 + i, Parent = scroll }, UITheme.Tags.Card)
+		Kit.label({ Size = UDim2.fromOffset(52, 70), Text = BOOST_ICONS[boost.id] or "⚡", TextSize = 32, Parent = row })
 		Kit.label({
 			Size = UDim2.new(1, -290, 0, 36),
 			Position = UDim2.fromOffset(56, 4),
 			Text = boost.name,
-			TextSize = 14,
+			TextSize = 17,
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Parent = row,
@@ -80,25 +80,25 @@ function ShopPanel.init(_screenGui: ScreenGui)
 			Size = UDim2.new(1, -290, 0, 18),
 			Position = UDim2.fromOffset(56, 40),
 			Text = "",
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = UITheme.Colors.Success,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Parent = row,
 		})
 		Kit.button({
-			Size = UDim2.fromOffset(110, 40),
-			Position = UDim2.new(1, -230, 0.5, -20),
+			Size = UDim2.fromOffset(112, 44),
+			Position = UDim2.new(1, -232, 0.5, -22),
 			Text = "$ " .. Format.abbreviate(boost.cloutCost),
-			TextSize = 15,
+			TextSize = 18,
 			Parent = row,
 		}, nil, function()
 			buyBoostRemote:FireServer(boost.id)
 		end)
 		Kit.button({
-			Size = UDim2.fromOffset(100, 40),
-			Position = UDim2.new(1, -112, 0.5, -20),
+			Size = UDim2.fromOffset(104, 44),
+			Position = UDim2.new(1, -114, 0.5, -22),
 			Text = "R$",
-			TextSize = 15,
+			TextSize = 18,
 			Parent = row,
 		}, UITheme.Tags.ToggleButton, function()
 			promptProductRemote:FireServer("boost", boost.id)
@@ -113,23 +113,23 @@ function ShopPanel.init(_screenGui: ScreenGui)
 	end)
 	local packRows = {}
 	for i, pack in packs do
-		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 56), LayoutOrder = 100 + i, Parent = scroll }, UITheme.Tags.Card)
-		Kit.label({ Size = UDim2.fromOffset(52, 56), Text = "$", TextSize = 30, TextColor3 = UITheme.Colors.Gold, Font = Enum.Font.GothamBlack, Parent = row })
+		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 64), LayoutOrder = 100 + i, Parent = scroll }, UITheme.Tags.Card)
+		Kit.label({ Size = UDim2.fromOffset(52, 64), Text = "$", TextSize = 34, TextColor3 = UITheme.Colors.Gold, Font = UITheme.Fonts.Display, Parent = row })
 		Kit.label({
 			Size = UDim2.new(1, -180, 1, 0),
 			Position = UDim2.fromOffset(56, 0),
 			Text = ("%s  ·  +%s Clout"):format(pack.name, Format.abbreviate(pack.cloutAmount)),
-			TextSize = 15,
+			TextSize = 18,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Parent = row,
 		})
 		Kit.button({
-			Size = UDim2.fromOffset(100, 40),
-			Position = UDim2.new(1, -112, 0.5, -20),
+			Size = UDim2.fromOffset(104, 44),
+			Position = UDim2.new(1, -114, 0.5, -22),
 			Text = "R$",
-			TextSize = 15,
+			TextSize = 18,
 			Parent = row,
-		}, nil, function()
+		}, UITheme.Tags.TabButton, function()
 			promptProductRemote:FireServer("clout", pack.id)
 		end)
 		table.insert(packRows, row)

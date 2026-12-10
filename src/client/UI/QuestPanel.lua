@@ -60,8 +60,8 @@ function QuestPanel.init(_screenGui: ScreenGui)
 	local resetLabel = Kit.label({
 		Size = UDim2.new(1, 0, 0, 22),
 		Text = "",
-		TextSize = 14,
-		Font = Enum.Font.GothamBlack,
+		TextSize = 17,
+		Font = UITheme.Fonts.Display,
 		TextColor3 = UITheme.Colors.Gold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = content,
@@ -92,6 +92,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			LayoutOrder = position,
 			Parent = list,
 		}, UITheme.Tags.Card)
+		frame:SetAttribute("KeepStroke", true) -- gold outline = ready to claim
 		local stroke = Kit.stroke(frame, UITheme.Colors.Violet, 1.5, 0.6)
 
 		local icon = Kit.label({
@@ -99,14 +100,14 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 8, 0.5, 0),
 			Text = "📜",
-			TextSize = 30,
+			TextSize = 34,
 			Parent = frame,
 		})
 		local title = Kit.label({
 			Size = UDim2.new(1, -210, 0, 24),
 			Position = UDim2.fromOffset(66, 10),
 			Text = "",
-			TextSize = 17,
+			TextSize = 19,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Parent = frame,
@@ -121,26 +122,25 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			Parent = frame,
 		})
 		local bar, setProgress = Kit.progressBar({
-			Size = UDim2.new(1, -210, 0, 16),
-			Position = UDim2.fromOffset(66, 64),
+			Size = UDim2.new(1, -210, 0, 20),
+			Position = UDim2.fromOffset(66, 62),
 			Parent = frame,
 		}, UITheme.Colors.Magenta)
 		local progressText = Kit.label({
 			Size = UDim2.fromScale(1, 1),
 			Text = "",
-			TextSize = 11,
-			TextStrokeTransparency = 0.5,
+			TextSize = 13,
 			ZIndex = bar.ZIndex + 2,
 			Parent = bar,
 		})
 
 		local card: Card
 		local button = Kit.button({
-			Size = UDim2.fromOffset(120, 44),
+			Size = UDim2.fromOffset(126, 48),
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -12, 0.5, 0),
 			Text = "",
-			TextSize = 16,
+			TextSize = 19,
 			Parent = frame,
 		}, UITheme.Tags.PrimaryButton, function()
 			if card.claimable and card.questIndex then
@@ -177,6 +177,8 @@ function QuestPanel.init(_screenGui: ScreenGui)
 		card.progressText.Text = ("%s / %s"):format(Format.abbreviate(quest.progress), Format.abbreviate(quest.target))
 		card.setProgress(quest.target > 0 and quest.progress / quest.target or 1)
 
+		-- Art: green when claimable, violet otherwise (dimmed once claimed).
+		Kit.setVariant(card.button, if claimable then UITheme.Tags.PrimaryButton else UITheme.Tags.ToggleButton)
 		if quest.claimed then
 			card.button.Text = "Claimed ✔"
 			card.button.BackgroundColor3 = UITheme.Colors.BackgroundLight
@@ -184,6 +186,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			card.button.TextColor3 = UITheme.Colors.TextSecondary
 			card.stroke.Color = UITheme.Colors.Violet
 			card.stroke.Transparency = 0.8
+			card.stroke.Thickness = 1.5
 			card.frame.BackgroundTransparency = 0.5
 		elseif claimable then
 			card.button.Text = "CLAIM!"
@@ -192,6 +195,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			card.button.TextColor3 = UITheme.Colors.TextPrimary
 			card.stroke.Color = UITheme.Colors.Gold
 			card.stroke.Transparency = 0
+			card.stroke.Thickness = 3
 			card.frame.BackgroundTransparency = 0.1
 		else
 			card.button.Text = "In progress"
@@ -200,6 +204,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			card.button.TextColor3 = UITheme.Colors.TextSecondary
 			card.stroke.Color = UITheme.Colors.Violet
 			card.stroke.Transparency = 0.6
+			card.stroke.Thickness = 1.5
 			card.frame.BackgroundTransparency = 0.1
 		end
 	end

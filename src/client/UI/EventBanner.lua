@@ -15,8 +15,8 @@ local Kit = require(script.Parent.Kit)
 
 local EventBanner = {}
 
-local TOP_Y = 84 -- HUD row is y=10, 64px tall
-local ACTIVE_WIDTH = 230
+local TOP_Y = 86 -- HUD row is y=10, 70px tall
+local ACTIVE_WIDTH = 250
 local IDLE_WIDTH = 210
 
 local function clock(seconds: number): string
@@ -37,19 +37,19 @@ function EventBanner.init(screenGui: ScreenGui)
 		ZIndex = 5, -- under panels (20) and the announcement banner (85)
 		Parent = screenGui,
 	})
-	Kit.corner(pill, 15)
-	local stroke = Kit.stroke(pill, UITheme.Colors.Violet, 2, 0.4)
+	Kit.corner(pill, 16)
+	local stroke = Kit.stroke(pill, UITheme.Colors.Outline, 3, 0)
 	local gradient = Kit.new("UIGradient", { Enabled = false, Parent = pill })
 
 	local label = Kit.label({
 		Size = UDim2.fromScale(1, 1),
 		Text = "",
-		TextSize = 15,
-		Font = Enum.Font.GothamBlack,
-		TextStrokeTransparency = 0.6,
+		TextSize = 16,
+		Font = UITheme.Fonts.Display,
 		ZIndex = 6,
 		Parent = pill,
 	})
+	Kit.textStroke(label, 2)
 
 	local activeId: string? = nil
 	local styled = false
@@ -60,19 +60,17 @@ function EventBanner.init(screenGui: ScreenGui)
 			pill.BackgroundTransparency = 0
 			gradient.Color = ColorSequence.new(def.colors[1], def.colors[2] or def.colors[1])
 			gradient.Enabled = true
-			stroke.Color = Color3.new(1, 1, 1)
-			stroke.Transparency = 0.2
+			stroke.Color = UITheme.Colors.Outline
+			stroke.Transparency = 0
 			label.TextColor3 = Color3.new(1, 1, 1)
-			label.TextStrokeTransparency = 0.3
-			TweenService:Create(pill, TweenInfo.new(0.25), { Size = UDim2.fromOffset(ACTIVE_WIDTH, 32) }):Play()
+			TweenService:Create(pill, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Size = UDim2.fromOffset(ACTIVE_WIDTH, 34) }):Play()
 		else
 			pill.BackgroundColor3 = UITheme.Colors.Background
 			pill.BackgroundTransparency = 0.1
 			gradient.Enabled = false
-			stroke.Color = UITheme.Colors.Violet
-			stroke.Transparency = 0.4
+			stroke.Color = UITheme.Colors.Outline
+			stroke.Transparency = 0.1
 			label.TextColor3 = UITheme.Colors.TextSecondary
-			label.TextStrokeTransparency = 1
 			TweenService:Create(pill, TweenInfo.new(0.25), { Size = UDim2.fromOffset(IDLE_WIDTH, 30) }):Play()
 		end
 	end

@@ -38,24 +38,35 @@ function Menu.init(screenGui: ScreenGui, entries)
 		}, UITheme.Tags.ToggleButton, function()
 			Panels.toggle(entry.panel)
 		end)
-		Kit.stroke(button, entry.color, 2, 0.15)
-		Kit.icon({
-			Size = UDim2.fromOffset(52, 52),
+		-- Glossy magenta tile art; flat fallback keeps the colored outline.
+		if not Kit.skin(button, "sideButton") then
+			Kit.stroke(button, entry.color, 2.5, 0.1)
+		end
+		local art = Art.get("menu", entry.panel)
+		local icon = Kit.icon({
+			Size = UDim2.fromOffset(58, 58),
 			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 2),
-			TextSize = 32,
+			Position = UDim2.new(0.5, 0, 0, -4),
+			TextSize = 34,
 			TextColor3 = entry.color,
-			Font = Enum.Font.GothamBlack,
+			Font = UITheme.Fonts.Display,
+			ZIndex = 2,
 			Parent = button,
-		}, Art.get("menu", entry.panel), entry.icon)
-		Kit.label({
-			Size = UDim2.new(1, 0, 0, 20),
-			Position = UDim2.new(0, 0, 1, -26),
+		}, art, entry.icon)
+		if not art then
+			Kit.textStroke(icon, 2.5)
+		end
+		local caption = Kit.label({
+			Size = UDim2.new(1, 8, 0, 22),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -3),
 			Text = entry.label,
-			TextSize = 13,
-			Font = Enum.Font.GothamBlack,
+			TextSize = 16,
+			Font = UITheme.Fonts.Display,
+			ZIndex = 3,
 			Parent = button,
 		})
+		Kit.textStroke(caption, 2.5)
 		badges[entry.panel] = Kit.badge(button)
 	end
 end

@@ -24,6 +24,28 @@ function Art.get(category: string, key: string): string?
 	return group and group[key]
 end
 
+export type UISkin = {
+	image: string,
+	size: Vector2,
+	slice: Rect?,
+	scale: number?,
+	fit: string?,
+}
+
+-- 9-slice skin data for a UI kit piece ("panel", "primary", ...), or nil
+-- when it's missing or malformed so the caller keeps its flat look.
+function Art.ui(key: string): UISkin?
+	local group = images.ui
+	local entry = type(group) == "table" and group[key]
+	if type(entry) ~= "table" or type(entry.image) ~= "string" or entry.image == "" then
+		return nil
+	end
+	if typeof(entry.size) ~= "Vector2" then
+		return nil
+	end
+	return entry
+end
+
 -- itemId may carry a mutation suffix ("rizz_crown|Gold"); icons are per base Aura.
 function Art.aura(itemId: string): string?
 	local baseId = string.match(itemId, "^([^|]+)")

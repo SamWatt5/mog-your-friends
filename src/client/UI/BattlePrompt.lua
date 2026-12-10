@@ -6,11 +6,13 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Sound = require(script.Parent.Parent.Sound)
+local TaskAnimator = require(script.Parent.Parent.Animations.TaskAnimator)
 
 local battleGoRemote = Net.get("BattleGo")
 local battleResultRemote = Net.get("BattleResult")
@@ -34,20 +36,25 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	goLabel.Size = UDim2.new(1, 0, 0, 100)
 	goLabel.Position = UDim2.new(0, 0, 0.4, 0)
 	goLabel.BackgroundTransparency = 1
-	goLabel.Font = Enum.Font.GothamBold
-	goLabel.TextSize = 72
+	goLabel.Font = UITheme.Fonts.Display
+	goLabel.TextSize = 88
 	goLabel.TextColor3 = UITheme.Colors.Magenta
-	goLabel.TextStrokeTransparency = 0.5
 	goLabel.Text = "CLICK NOW"
 	goLabel.ZIndex = 101
 	goLabel.Parent = flash
+	local goStroke = Instance.new("UIStroke")
+	goStroke.Color = UITheme.Colors.Outline
+	goStroke.Thickness = 6
+	goStroke.Parent = goLabel
+	local goScale = Instance.new("UIScale")
+	goScale.Parent = goLabel
 
 	local banner = Instance.new("TextLabel")
 	banner.Name = "ResultBanner"
-	banner.Size = UDim2.new(0, 500, 0, 60)
-	banner.Position = UDim2.new(0.5, -250, 0.1, 0)
-	banner.Font = Enum.Font.GothamBold
-	banner.TextSize = 24
+	banner.Size = UDim2.new(0, 540, 0, 70)
+	banner.Position = UDim2.new(0.5, -270, 0.1, 0)
+	banner.Font = UITheme.Fonts.Display
+	banner.TextSize = 28
 	banner.TextColor3 = UITheme.Colors.TextPrimary
 	banner.Visible = false
 	banner.ZIndex = 100
@@ -72,6 +79,8 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	battleGoRemote.OnClientEvent:Connect(function()
 		awaitingInput = true
 		flash.Visible = true
+		goScale.Scale = 0.4
+		TweenService:Create(goScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 		inputConnection = UserInputService.InputBegan:Connect(hideFlash)
 	end)
 
@@ -84,10 +93,12 @@ function BattlePrompt.init(screenGui: ScreenGui)
 
 		if winnerUserId == me then
 			Sound.play("battleWin")
+			TaskAnimator.emote("emote_mog")
 			banner.TextColor3 = UITheme.Colors.Success
 			banner.Text = ("YOU MOGGED %s! +%d Mog"):format(loser and loser.DisplayName or "them", stolen or 0)
 		elseif loserUserId == me then
 			Sound.play("battleLose")
+			TaskAnimator.emote("emote_mogged")
 			banner.TextColor3 = UITheme.Colors.Danger
 			banner.Text = ("%s mogged you... -%d Mog"):format(winner and winner.DisplayName or "They", stolen or 0)
 		else

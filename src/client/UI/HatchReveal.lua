@@ -31,60 +31,105 @@ local playing = false
 local function buildCard(result, index: number): Frame
 	local def, mutation = AuraUtil.parse(result.itemId)
 	local rarityColor = RarityConfig[result.rarity] and RarityConfig[result.rarity].color or Color3.new(1, 1, 1)
+	local mutationDef = mutation and MutationConfig.byName[mutation]
+	local accent = mutationDef and mutationDef.color or rarityColor
 
+	-- Chunky trading-card look: thick dark outline, rarity-colored rim,
+	-- rarity gradient body, and a rarity banner across the bottom.
 	local card = Kit.new("Frame", {
-		Size = UDim2.fromOffset(180, 230),
+		Size = UDim2.fromOffset(184, 240),
 		LayoutOrder = index,
-		BackgroundColor3 = UITheme.Colors.Card,
+		BackgroundColor3 = accent,
 		ZIndex = 112,
 		Parent = cardRow,
 	})
-	Kit.corner(card, 16)
-	Kit.stroke(card, mutation and MutationConfig.byName[mutation].color or rarityColor, 4)
-	Kit.new("UIGradient", {
-		Color = ColorSequence.new(rarityColor:Lerp(Color3.new(0, 0, 0), 0.55), UITheme.Colors.Background),
-		Rotation = 90,
+	Kit.corner(card, 20)
+	Kit.stroke(card, UITheme.Colors.Outline, 5)
+
+	local body = Kit.new("Frame", {
+		Size = UDim2.new(1, -10, 1, -10),
+		Position = UDim2.fromOffset(5, 5),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		ZIndex = 112,
 		Parent = card,
+	})
+	Kit.corner(body, 16)
+	Kit.new("UIGradient", {
+		Color = ColorSequence.new(rarityColor:Lerp(Color3.new(1, 1, 1), 0.15), UITheme.Colors.Background),
+		Rotation = 90,
+		Parent = body,
 	})
 
-	Kit.icon({
-		Size = UDim2.fromOffset(100, 100),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 6),
+	-- Soft glow disc behind the icon.
+	local halo = Kit.new("Frame", {
+		Size = UDim2.fromOffset(130, 130),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 62),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = 0.55,
+		ZIndex = 113,
+		Parent = body,
+	})
+	Kit.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = halo })
+	Kit.new("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = halo,
+	})
+
+	local icon = Kit.icon({
+		Size = UDim2.fromOffset(104, 104),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 62),
 		TextSize = 80,
-		TextColor3 = mutation and MutationConfig.byName[mutation].color or rarityColor,
-		ZIndex = 113,
-		Parent = card,
+		TextColor3 = accent,
+		ZIndex = 114,
+		Parent = body,
 	}, Art.aura(result.itemId), "✨")
-	Kit.label({
+	if icon:IsA("TextLabel") then
+		Kit.textStroke(icon, 3)
+	end
+
+	local nameLabel = Kit.label({
 		Size = UDim2.new(1, -12, 0, 44),
-		Position = UDim2.fromOffset(6, 108),
+		Position = UDim2.fromOffset(6, 114),
 		Text = def and AuraUtil.displayName(result.itemId) or result.itemId,
-		TextSize = 18,
+		TextSize = 19,
 		TextWrapped = true,
-		Font = Enum.Font.GothamBlack,
-		ZIndex = 113,
-		Parent = card,
+		Font = UITheme.Fonts.Display,
+		ZIndex = 114,
+		Parent = body,
 	})
-	Kit.label({
-		Size = UDim2.new(1, 0, 0, 22),
-		Position = UDim2.fromOffset(0, 154),
-		Text = string.upper(result.rarity),
-		TextSize = 16,
-		Font = Enum.Font.GothamBlack,
-		TextColor3 = rarityColor,
-		ZIndex = 113,
-		Parent = card,
-	})
-	Kit.label({
+	Kit.textStroke(nameLabel, 2.5)
+	local income = Kit.label({
 		Size = UDim2.new(1, 0, 0, 20),
-		Position = UDim2.fromOffset(0, 178),
+		Position = UDim2.fromOffset(0, 158),
 		Text = ("+%s $/s"):format(Format.abbreviate(AuraUtil.income(result.itemId))),
-		TextSize = 14,
+		TextSize = 16,
 		TextColor3 = UITheme.Colors.Gold,
-		ZIndex = 113,
-		Parent = card,
+		ZIndex = 114,
+		Parent = body,
 	})
+	Kit.textStroke(income, 2)
+
+	local banner = Kit.label({
+		Size = UDim2.new(1, 8, 0, 30),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -10),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = accent,
+		Text = string.upper(mutation and (mutation .. " " .. result.rarity) or result.rarity),
+		TextSize = 17,
+		Font = UITheme.Fonts.Display,
+		TextColor3 = Color3.new(1, 1, 1),
+		ZIndex = 115,
+		Parent = body,
+	})
+	Kit.corner(banner, 10)
+	Kit.stroke(banner, UITheme.Colors.Outline, 3)
+
 	local tags = {}
 	if result.isNew then
 		table.insert(tags, "NEW!")
@@ -92,15 +137,26 @@ local function buildCard(result, index: number): Frame
 	if result.equipped then
 		table.insert(tags, "EQUIPPED")
 	end
-	Kit.label({
-		Size = UDim2.new(1, 0, 0, 20),
-		Position = UDim2.fromOffset(0, 202),
-		Text = table.concat(tags, " · "),
-		TextSize = 13,
-		TextColor3 = UITheme.Colors.Success,
-		ZIndex = 113,
-		Parent = card,
-	})
+	if #tags > 0 then
+		local tagLabel = Kit.label({
+			Size = UDim2.fromOffset(110, 26),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, 2),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = UITheme.Colors.Success,
+			Text = table.concat(tags, " · "),
+			TextSize = 14,
+			Font = UITheme.Fonts.Display,
+			ZIndex = 116,
+			Parent = card,
+		})
+		Kit.corner(tagLabel, 13)
+		Kit.stroke(tagLabel, UITheme.Colors.Outline, 2.5)
+	end
+
+	-- Tilt in from a slight angle as it pops.
+	card.Rotation = if index % 2 == 0 then 8 else -8
+	TweenService:Create(card, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
 	return card
 end
 
@@ -232,7 +288,7 @@ function HatchReveal.init(screenGui: ScreenGui)
 	})
 
 	cardRow = Kit.new("Frame", {
-		Size = UDim2.new(1, 0, 0, 240),
+		Size = UDim2.new(1, 0, 0, 250),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
 		BackgroundTransparency = 1,
@@ -248,11 +304,12 @@ function HatchReveal.init(screenGui: ScreenGui)
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0.72),
 		Text = "",
-		TextSize = 20,
-		TextColor3 = UITheme.Colors.TextSecondary,
+		TextSize = 24,
+		TextColor3 = UITheme.Colors.TextPrimary,
 		ZIndex = 111,
 		Parent = overlay,
 	})
+	Kit.textStroke(hint, 3)
 
 	Net.get("CapsuleResult").OnClientEvent:Connect(function(capsuleId: string, results)
 		if playing then

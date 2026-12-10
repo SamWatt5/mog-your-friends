@@ -70,36 +70,37 @@ function TradingPanel.init(screenGui: ScreenGui)
 	-- Incoming invite prompt.
 	local invite = Instance.new("Frame")
 	invite.Name = "TradeInvite"
-	invite.Size = UDim2.new(0, 260, 0, 90)
-	invite.Position = UDim2.new(0.5, -130, 0.2, 0)
+	invite.Size = UDim2.new(0, 320, 0, 116)
+	invite.Position = UDim2.new(0.5, -160, 0.2, 0)
 	invite.Visible = false
 	invite.ZIndex = 60
 	invite.Parent = screenGui
 	UITheme.tag(invite, UITheme.Tags.Panel)
 
 	local inviteLabel = Instance.new("TextLabel")
-	inviteLabel.Size = UDim2.new(1, 0, 0, 40)
+	inviteLabel.Size = UDim2.new(1, -24, 0, 50)
+	inviteLabel.Position = UDim2.new(0, 12, 0, 6)
 	inviteLabel.BackgroundTransparency = 1
-	inviteLabel.Font = Enum.Font.GothamBold
-	inviteLabel.TextSize = 15
+	inviteLabel.Font = UITheme.Fonts.Display
+	inviteLabel.TextSize = 18
 	inviteLabel.TextWrapped = true
 	inviteLabel.TextColor3 = UITheme.Colors.TextPrimary
 	inviteLabel.ZIndex = 61
 	inviteLabel.Parent = invite
 
 	local acceptButton = Instance.new("TextButton")
-	acceptButton.Size = UDim2.new(0.5, -12, 0, 32)
-	acceptButton.Position = UDim2.new(0, 6, 0, 46)
-	acceptButton.TextSize = 14
+	acceptButton.Size = UDim2.new(0.5, -18, 0, 44)
+	acceptButton.Position = UDim2.new(0, 12, 0, 60)
+	acceptButton.TextSize = 18
 	acceptButton.Text = "Accept"
 	acceptButton.ZIndex = 61
 	acceptButton.Parent = invite
 	UITheme.tag(acceptButton, UITheme.Tags.PrimaryButton)
 
 	local declineButton = Instance.new("TextButton")
-	declineButton.Size = UDim2.new(0.5, -12, 0, 32)
-	declineButton.Position = UDim2.new(0.5, 6, 0, 46)
-	declineButton.TextSize = 14
+	declineButton.Size = UDim2.new(0.5, -18, 0, 44)
+	declineButton.Position = UDim2.new(0.5, 6, 0, 60)
+	declineButton.TextSize = 18
 	declineButton.Text = "Decline"
 	declineButton.ZIndex = 61
 	declineButton.Parent = invite
@@ -108,15 +109,17 @@ function TradingPanel.init(screenGui: ScreenGui)
 	-- Trade panel (visible once a session is live).
 	local panel = Instance.new("Frame")
 	panel.Name = "TradingPanel"
-	panel.Size = UDim2.new(0, 420, 0, 360)
-	panel.Position = UDim2.new(0.5, -210, 0.5, -180)
+	panel.Size = UDim2.new(0, 460, 0, 400)
+	panel.Position = UDim2.new(0.5, -230, 0.5, -200)
 	panel.Visible = false
 	panel.ZIndex = 55
 	panel.Parent = screenGui
 	UITheme.tag(panel, UITheme.Tags.Panel)
 
 	local panelTitle = Instance.new("TextLabel")
-	panelTitle.Size = UDim2.new(1, 0, 0, 26)
+	panelTitle.Size = UDim2.new(1, 0, 0, 34)
+	panelTitle.Position = UDim2.new(0, 0, 0, 6)
+	panelTitle.TextSize = 24
 	panelTitle.BackgroundTransparency = 1
 	panelTitle.Text = "Trade with Trade Partner"
 	panelTitle.ZIndex = 56
@@ -125,10 +128,10 @@ function TradingPanel.init(screenGui: ScreenGui)
 
 	local statusLabel = Instance.new("TextLabel")
 	statusLabel.Size = UDim2.new(1, -16, 0, 20)
-	statusLabel.Position = UDim2.new(0, 8, 0, 26)
+	statusLabel.Position = UDim2.new(0, 8, 0, 40)
 	statusLabel.BackgroundTransparency = 1
-	statusLabel.Font = Enum.Font.Gotham
-	statusLabel.TextSize = 13
+	statusLabel.Font = UITheme.Fonts.Body
+	statusLabel.TextSize = 15
 	statusLabel.TextColor3 = UITheme.Colors.TextSecondary
 	statusLabel.Text = ""
 	statusLabel.ZIndex = 56
@@ -136,8 +139,8 @@ function TradingPanel.init(screenGui: ScreenGui)
 
 	local function buildColumn(name: string, xPos: number, headerText: string): ScrollingFrame
 		local header = Instance.new("TextLabel")
-		header.Size = UDim2.new(0.5, -12, 0, 18)
-		header.Position = UDim2.new(xPos, 6, 0, 48)
+		header.Size = UDim2.new(0.5, -24, 0, 20)
+		header.Position = UDim2.new(xPos, 12, 0, 62)
 		header.BackgroundTransparency = 1
 		header.TextXAlignment = Enum.TextXAlignment.Left
 		header.Text = headerText
@@ -147,8 +150,8 @@ function TradingPanel.init(screenGui: ScreenGui)
 
 		local scroll = Instance.new("ScrollingFrame")
 		scroll.Name = name
-		scroll.Size = UDim2.new(0.5, -12, 1, -130)
-		scroll.Position = UDim2.new(xPos, 6, 0, 68)
+		scroll.Size = UDim2.new(0.5, -24, 1, -150)
+		scroll.Position = UDim2.new(xPos, 12, 0, 84)
 		scroll.BackgroundTransparency = 1
 		scroll.BorderSizePixel = 0
 		scroll.ScrollBarThickness = 6
@@ -168,28 +171,28 @@ function TradingPanel.init(screenGui: ScreenGui)
 	local theirOfferScroll = buildColumn("TheirOffer", 0.5, "Their Offer")
 
 	local lockButton = Instance.new("TextButton")
-	lockButton.Size = UDim2.new(0.5, -12, 0, 32)
-	lockButton.Position = UDim2.new(0, 6, 1, -40)
-	lockButton.TextSize = 14
+	lockButton.Size = UDim2.new(0.5, -18, 0, 44)
+	lockButton.Position = UDim2.new(0, 12, 1, -56)
+	lockButton.TextSize = 18
 	lockButton.Text = "Lock Offer"
 	lockButton.ZIndex = 56
 	lockButton.Parent = panel
 	UITheme.tag(lockButton, UITheme.Tags.PrimaryButton)
 
 	local cancelButton = Instance.new("TextButton")
-	cancelButton.Size = UDim2.new(0.5, -12, 0, 32)
-	cancelButton.Position = UDim2.new(0.5, 6, 1, -40)
-	cancelButton.TextSize = 14
+	cancelButton.Size = UDim2.new(0.5, -18, 0, 44)
+	cancelButton.Position = UDim2.new(0.5, 6, 1, -56)
+	cancelButton.TextSize = 18
 	cancelButton.Text = "Cancel Trade"
 	cancelButton.ZIndex = 56
 	cancelButton.Parent = panel
 	UITheme.tag(cancelButton, UITheme.Tags.DangerButton)
 
 	local resultBanner = Instance.new("TextLabel")
-	resultBanner.Size = UDim2.new(0, 300, 0, 50)
-	resultBanner.Position = UDim2.new(0.5, -150, 0.3, 0)
-	resultBanner.Font = Enum.Font.GothamBold
-	resultBanner.TextSize = 16
+	resultBanner.Size = UDim2.new(0, 340, 0, 60)
+	resultBanner.Position = UDim2.new(0.5, -170, 0.3, 0)
+	resultBanner.Font = UITheme.Fonts.Display
+	resultBanner.TextSize = 20
 	resultBanner.TextColor3 = UITheme.Colors.TextPrimary
 	resultBanner.Visible = false
 	resultBanner.ZIndex = 70
@@ -214,10 +217,10 @@ function TradingPanel.init(screenGui: ScreenGui)
 				local offeredCount = offeredCounts[auraId] or 0
 
 				local row = Instance.new("TextButton")
-				row.Size = UDim2.new(1, -8, 0, 28)
+				row.Size = UDim2.new(1, -8, 0, 32)
 				row.BackgroundColor3 = offeredCount > 0 and UITheme.Colors.Violet or UITheme.Colors.Card
-				row.Font = Enum.Font.Gotham
-				row.TextSize = 13
+				row.Font = UITheme.Fonts.Body
+				row.TextSize = 15
 				row.TextXAlignment = Enum.TextXAlignment.Left
 				row.TextColor3 = AuraUtil.rarityColor(auraId)
 				row.Text = ("  %s x%d (offering %d)"):format(AuraUtil.displayName(auraId), ownedCount, offeredCount)
@@ -251,7 +254,7 @@ function TradingPanel.init(screenGui: ScreenGui)
 		for auraId, count in groupCounts(theirOffer) do
 			if AuraUtil.isValid(auraId) then
 				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -8, 0, 28)
+				row.Size = UDim2.new(1, -8, 0, 32)
 				row.ZIndex = 57
 				row.Parent = theirOfferScroll
 				UITheme.tag(row, UITheme.Tags.Card)
@@ -260,8 +263,8 @@ function TradingPanel.init(screenGui: ScreenGui)
 				label.Size = UDim2.new(1, -8, 1, 0)
 				label.Position = UDim2.new(0, 8, 0, 0)
 				label.BackgroundTransparency = 1
-				label.Font = Enum.Font.Gotham
-				label.TextSize = 13
+				label.Font = UITheme.Fonts.Body
+				label.TextSize = 15
 				label.TextXAlignment = Enum.TextXAlignment.Left
 				label.TextColor3 = AuraUtil.rarityColor(auraId)
 				label.Text = ("%s x%d"):format(AuraUtil.displayName(auraId), count)

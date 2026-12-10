@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local ModelLoader = require(script.Parent.ModelLoader)
 
 local WorldBuilder = {}
 
@@ -446,6 +447,9 @@ function WorldBuilder.build()
 	buildPanelPad(world, "AscendAltar", "Ascend", "ASCEND", "rebirth for x income", UITheme.Colors.Gold, Vector3.new(34, 0, 30), "Ascend")
 
 	world.Parent = workspace
+
+	-- Swap placeholders for the ForgeGUI props (async; keeps primitives on failure).
+	ModelLoader.load(world)
 end
 
 WorldBuilder.build()

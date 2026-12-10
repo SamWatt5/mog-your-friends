@@ -62,6 +62,10 @@ local commands = {
 			QuestService.sendState(player)
 		end
 	end,
+	-- streak <n>: set the task QTE streak (multiplier preview / pill testing).
+	streak = function(player, amount)
+		MogScoreService.setStreak(player, tonumber(amount) or 0)
+	end,
 	dump = function(player)
 		local data = PlayerDataStore.get(player)
 		if data then

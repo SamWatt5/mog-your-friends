@@ -32,16 +32,16 @@ function AscendPanel.init(_screenGui: ScreenGui)
 	local countLabel = Kit.label({
 		Size = UDim2.new(1, 0, 0, 30),
 		Text = "",
-		TextSize = 22,
-		Font = Enum.Font.GothamBlack,
+		TextSize = 28,
+		Font = UITheme.Fonts.Display,
 		TextColor3 = UITheme.Colors.Gold,
 		Parent = content,
 	})
 
 	local function compareRow(y: number, title: string): TextLabel
 		local row = Kit.new("Frame", { Size = UDim2.new(1, 0, 0, 52), Position = UDim2.fromOffset(0, y), Parent = content }, UITheme.Tags.Card)
-		Kit.label({ Size = UDim2.new(0.45, 0, 1, 0), Position = UDim2.fromOffset(14, 0), Text = title, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = UITheme.Colors.TextSecondary, Parent = row })
-		return Kit.label({ Size = UDim2.new(0.55, -14, 1, 0), Position = UDim2.fromScale(0.45, 0), Text = "", TextSize = 18, Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Right, Parent = row })
+		Kit.label({ Size = UDim2.new(0.45, 0, 1, 0), Position = UDim2.fromOffset(14, 0), Text = title, TextSize = 17, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = UITheme.Colors.TextSecondary, Parent = row })
+		return Kit.label({ Size = UDim2.new(0.55, -14, 1, 0), Position = UDim2.fromScale(0.45, 0), Text = "", TextSize = 22, Font = UITheme.Fonts.Display, TextXAlignment = Enum.TextXAlignment.Right, Parent = row })
 	end
 
 	local multiplierLabel = compareRow(40, "Income multiplier")
@@ -56,12 +56,12 @@ function AscendPanel.init(_screenGui: ScreenGui)
 		Parent = content,
 	})
 
-	local _, setProgress = Kit.progressBar({ Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, 214), Parent = content }, UITheme.Colors.Gold)
+	local _, setProgress = Kit.progressBar({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 210), Parent = content }, UITheme.Colors.Gold)
 	local progressLabel = Kit.label({
 		Size = UDim2.new(1, 0, 0, 22),
-		Position = UDim2.fromOffset(0, 232),
+		Position = UDim2.fromOffset(0, 234),
 		Text = "",
-		TextSize = 14,
+		TextSize = 16,
 		Parent = content,
 	})
 
@@ -71,8 +71,8 @@ function AscendPanel.init(_screenGui: ScreenGui)
 		Size = UDim2.new(1, 0, 0, 52),
 		Position = UDim2.new(0, 0, 1, -56),
 		Text = "ASCEND",
-		TextSize = 22,
-		Font = Enum.Font.GothamBlack,
+		TextSize = 28,
+		Font = UITheme.Fonts.Display,
 		Parent = content,
 	}, nil, function()
 		if not ascendButton.Active then

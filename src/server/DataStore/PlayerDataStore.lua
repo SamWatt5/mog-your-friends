@@ -25,6 +25,7 @@ local DEFAULT_DATA = {
 	ascensions = 0,
 	capsulesOpened = 0,
 	dailyStreak = 0,
+	bestStreak = 0, -- longest Great/Perfect task streak, see MogScore/MogScoreService.lua
 	lastDailyDay = 0, -- os.time() // 86400 of the last claimed daily reward
 	lastOnline = 0, -- unix time of the last save, for offline earnings
 	quests = { day = 0, list = {} }, -- daily quests, see Progression/QuestService.lua

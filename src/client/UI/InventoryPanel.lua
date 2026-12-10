@@ -45,12 +45,12 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 	end)
 
 	-- Tabs
-	local tabs = Kit.new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Parent = content })
-	Kit.list(tabs, 8, true)
+	local tabs = Kit.new("Frame", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Parent = content })
+	Kit.list(tabs, 10, true)
 
 	local aurasPage = Kit.new("Frame", {
-		Size = UDim2.new(1, 0, 1, -42),
-		Position = UDim2.fromOffset(0, 42),
+		Size = UDim2.new(1, 0, 1, -48),
+		Position = UDim2.fromOffset(0, 48),
 		BackgroundTransparency = 1,
 		Parent = content,
 	})
@@ -58,22 +58,10 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 	indexPage.Visible = false
 	indexPage.Parent = content
 
-	local aurasTab, indexTab
-	local function selectTab(showAuras: boolean)
-		aurasPage.Visible = showAuras
-		indexPage.Visible = not showAuras
-		UITheme.tag(aurasTab, showAuras and UITheme.Tags.PrimaryButton or UITheme.Tags.ToggleButton)
-		UITheme.tag(indexTab, showAuras and UITheme.Tags.ToggleButton or UITheme.Tags.PrimaryButton)
-		game:GetService("CollectionService"):RemoveTag(aurasTab, showAuras and UITheme.Tags.ToggleButton or UITheme.Tags.PrimaryButton)
-		game:GetService("CollectionService"):RemoveTag(indexTab, showAuras and UITheme.Tags.PrimaryButton or UITheme.Tags.ToggleButton)
-	end
-	aurasTab = Kit.button({ Size = UDim2.fromOffset(120, 34), Text = "My Auras", TextSize = 15, LayoutOrder = 1, Parent = tabs }, nil, function()
-		selectTab(true)
+	Kit.tabs(tabs, { "My Auras", "Index" }, Vector2.new(130, 40), function(index)
+		aurasPage.Visible = index == 1
+		indexPage.Visible = index == 2
 	end)
-	indexTab = Kit.button({ Size = UDim2.fromOffset(120, 34), Text = "Index", TextSize = 15, LayoutOrder = 2, Parent = tabs }, nil, function()
-		selectTab(false)
-	end)
-	selectTab(true)
 
 	---------------------------------------------------------------- My Auras
 	local header = Kit.label({
@@ -84,18 +72,18 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 		Parent = aurasPage,
 	})
 	Kit.button({
-		Size = UDim2.fromOffset(140, 30),
-		Position = UDim2.new(1, -140, 0, -3),
+		Size = UDim2.fromOffset(150, 36),
+		Position = UDim2.new(1, -150, 0, -6),
 		Text = "⚡ Equip Best",
-		TextSize = 14,
+		TextSize = 17,
 		Parent = aurasPage,
 	}, nil, function()
 		equipBestRemote:FireServer()
 	end)
 
 	local grid = Kit.scroll({
-		Size = UDim2.new(1, 0, 1, -130),
-		Position = UDim2.fromOffset(0, 32),
+		Size = UDim2.new(1, 0, 1, -140),
+		Position = UDim2.fromOffset(0, 36),
 		Parent = aurasPage,
 	})
 	Kit.padding(grid, 4)
@@ -108,8 +96,8 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 
 	-- Selected-item detail bar.
 	local detail = Kit.new("Frame", {
-		Size = UDim2.new(1, 0, 0, 52),
-		Position = UDim2.new(1, 0, 1, -94),
+		Size = UDim2.new(1, 0, 0, 58),
+		Position = UDim2.new(1, 0, 1, -100),
 		AnchorPoint = Vector2.new(1, 0),
 		Parent = aurasPage,
 	}, UITheme.Tags.Card)
@@ -123,8 +111,8 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 		Parent = detail,
 	})
 	local detailButtons = Kit.new("Frame", {
-		Size = UDim2.fromOffset(310, 36),
-		Position = UDim2.new(1, -318, 0.5, -18),
+		Size = UDim2.fromOffset(316, 40),
+		Position = UDim2.new(1, -322, 0.5, -20),
 		BackgroundTransparency = 1,
 		Parent = detail,
 	})
@@ -132,17 +120,17 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 	detailLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 
 	local selectedId: string? = nil
-	local equipButton = Kit.button({ Size = UDim2.fromOffset(96, 36), Text = "Equip", TextSize = 14, LayoutOrder = 1, Parent = detailButtons }, nil, function()
+	local equipButton = Kit.button({ Size = UDim2.fromOffset(96, 40), Text = "Equip", TextSize = 16, LayoutOrder = 1, Parent = detailButtons }, nil, function()
 		if selectedId then
 			toggleEquipRemote:FireServer(selectedId, "equip")
 		end
 	end)
-	local unequipButton = Kit.button({ Size = UDim2.fromOffset(96, 36), Text = "Unequip", TextSize = 14, LayoutOrder = 2, Parent = detailButtons }, UITheme.Tags.ToggleButton, function()
+	local unequipButton = Kit.button({ Size = UDim2.fromOffset(100, 40), Text = "Unequip", TextSize = 16, LayoutOrder = 2, Parent = detailButtons }, UITheme.Tags.ToggleButton, function()
 		if selectedId then
 			toggleEquipRemote:FireServer(selectedId, "unequip")
 		end
 	end)
-	local sellButton = Kit.button({ Size = UDim2.fromOffset(106, 36), Text = "Sell", TextSize = 14, LayoutOrder = 3, Parent = detailButtons }, UITheme.Tags.DangerButton, function()
+	local sellButton = Kit.button({ Size = UDim2.fromOffset(108, 40), Text = "Sell", TextSize = 16, LayoutOrder = 3, Parent = detailButtons }, UITheme.Tags.DangerButton, function()
 		if selectedId then
 			sellAuraRemote:FireServer(selectedId)
 		end
@@ -150,32 +138,34 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 
 	-- Bulk sell row.
 	local bulk = Kit.new("Frame", {
-		Size = UDim2.new(1, 0, 0, 32),
-		Position = UDim2.new(0, 0, 1, -34),
+		Size = UDim2.new(1, 0, 0, 36),
+		Position = UDim2.new(0, 0, 1, -36),
 		BackgroundTransparency = 1,
 		Parent = aurasPage,
 	})
-	Kit.list(bulk, 6, true)
+	local bulkLayout = Kit.list(bulk, 8, true)
+	bulkLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	Kit.label({
-		Size = UDim2.fromOffset(150, 32),
+		Size = UDim2.fromOffset(160, 36),
 		Text = "Sell all unequipped:",
-		TextSize = 13,
+		TextSize = 15,
 		TextColor3 = UITheme.Colors.TextSecondary,
 		LayoutOrder = 0,
 		Parent = bulk,
 	})
 	for order, rarityName in { "Common", "Uncommon", "Rare" } do
+		local rarityDef = RarityConfig[rarityName]
 		local button = Kit.button({
-			Size = UDim2.fromOffset(100, 32),
+			Size = UDim2.fromOffset(110, 36),
 			Text = rarityName,
-			TextSize = 13,
-			TextColor3 = RarityConfig[rarityName].color,
+			TextSize = 16,
+			TextColor3 = rarityDef and rarityDef.color or UITheme.Colors.TextPrimary,
 			LayoutOrder = order,
 			Parent = bulk,
 		}, UITheme.Tags.ToggleButton, function()
 			sellRarityRemote:FireServer(rarityName)
 		end)
-		Kit.stroke(button, RarityConfig[rarityName].color, 1, 0.4)
+		Kit.stroke(button, rarityDef and rarityDef.color or UITheme.Colors.Violet, 1.5, 0.4)
 	end
 
 	------------------------------------------------------------------- Index
@@ -275,7 +265,10 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 					selectedId = id
 					refreshDetail()
 				end)
-				Kit.stroke(tile, mutation and MutationConfig.byName[mutation].color or rarityColor, (equippedCounts[id] or 0) > 0 and 3 or 1.5)
+				-- Card art with a rarity-colored outline (thicker when equipped).
+				tile:SetAttribute("Skin", "card")
+				tile:SetAttribute("KeepStroke", true)
+				Kit.stroke(tile, mutation and MutationConfig.byName[mutation].color or rarityColor, (equippedCounts[id] or 0) > 0 and 4 or 2.5)
 				Kit.icon({
 					Size = UDim2.fromOffset(46, 46),
 					AnchorPoint = Vector2.new(0.5, 0),
@@ -337,8 +330,12 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 				BackgroundColor3 = discovered and UITheme.Colors.Card or UITheme.Colors.Background,
 				Parent = indexGrid,
 			})
-			Kit.corner(tile, 8)
-			Kit.stroke(tile, rarityColor, 1.5, discovered and 0 or 0.7)
+			Kit.corner(tile, 10)
+			if discovered then
+				tile:SetAttribute("KeepStroke", true)
+				Kit.skin(tile, "card")
+			end
+			Kit.stroke(tile, rarityColor, discovered and 2.5 or 1.5, discovered and 0 or 0.7)
 			Kit.label({
 				Size = UDim2.new(1, -8, 0, 44),
 				Position = UDim2.fromOffset(4, 8),

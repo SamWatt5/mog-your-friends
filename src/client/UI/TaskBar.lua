@@ -1,7 +1,17 @@
--- Bottom-center hotbar of grind tasks. Each card shows its cooldown as a
--- draining overlay; completions pop floating +Clout/+Mog numbers from
+-- Bottom-center hotbar of grind tasks. Clicking a card (or walking up to
+-- its world station) plays that task's quick-time event (client/Minigames);
+-- the score is sent to the server, which grades it, applies the streak
+-- multiplier and pays out. Each card shows its cooldown as a draining
+-- overlay; completions pop floating +Clout/+Mog numbers and the grade from
 -- the card (amounts come from the server's TaskCompleted, never guessed).
--- The cooldown here is cosmetic -- the server is the authority.
+-- A "🔥 xN STREAK" pill above the bar tracks consecutive Great/Perfect runs.
+-- Cooldowns/streaks here are cosmetic -- the server is the authority.
+--
+-- Protocol (see server/MogScore/MogScoreService.lua):
+--   StartTask(taskId) -> TaskStarted(taskId, seed | false, reason?, remaining?)
+--   CompleteTask(taskId, score) | CancelTask(taskId)
+--   TaskCompleted(taskId, mogGain, cloutGain, gradeId, streak)
+--   TaskStreak(streak)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -13,18 +23,36 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Kit = require(script.Parent.Kit)
 local Effects = require(script.Parent.Effects)
 local Sound = require(script.Parent.Parent.Sound)
+local Minigames = require(script.Parent.Parent.Minigames)
 
+local startTaskRemote = Net.get("StartTask")
+local taskStartedRemote = Net.get("TaskStarted")
 local completeTaskRemote = Net.get("CompleteTask")
+local cancelTaskRemote = Net.get("CancelTask")
 local taskCompletedRemote = Net.get("TaskCompleted")
+local taskStreakRemote = Net.get("TaskStreak")
+
+local START_TIMEOUT = 5
+local CARD_SIZE = 96
+local CARD_GAP = 10
 
 local TaskBar = {}
 
 -- Shortest cooldown first, so the cards read as a ladder.
-local TASK_ORDER = { "jaw_reps", "mewing", "skincare", "gym", "sleep_schedule" }
+local TASK_ORDER = TaskConfig.ORDER
 TaskBar.ORDER = TASK_ORDER
 
 local cards: { [string]: TextButton } = {}
 local triggers: { [string]: () -> () } = {}
+local busy = false -- a StartTask round-trip or minigame is in progress
+
+-- Streak pill state
+local streak = 0
+local streakAt = 0
+local streakPill: Frame? = nil
+local streakLabel: TextLabel? = nil
+local streakTimerFill: Frame? = nil
+local streakTimerTween: Tween? = nil
 
 -- Same as clicking the card; used by the world's walk-up task stations.
 function TaskBar.trigger(taskId: string)
@@ -34,12 +62,79 @@ function TaskBar.trigger(taskId: string)
 	end
 end
 
+type StartReply = { seed: number?, reason: string?, remaining: number? }
+
+-- Fires StartTask and waits (bounded) for the matching TaskStarted.
+local function requestStart(taskId: string): StartReply?
+	local reply: StartReply? = nil
+	local connection = taskStartedRemote.OnClientEvent:Connect(function(id: string, seed: any, reason: string?, remaining: number?)
+		if id == taskId and reply == nil then
+			reply = {
+				seed = if type(seed) == "number" then seed else nil,
+				reason = reason,
+				remaining = if type(remaining) == "number" then remaining else nil,
+			}
+		end
+	end)
+	startTaskRemote:FireServer(taskId)
+	local deadline = os.clock() + START_TIMEOUT
+	while reply == nil and os.clock() < deadline do
+		task.wait()
+	end
+	connection:Disconnect()
+	return reply
+end
+
+local function refreshStreakPill(pop: boolean)
+	local pill, label, fill = streakPill, streakLabel, streakTimerFill
+	if not (pill and label and fill) then
+		return
+	end
+	if streak <= 0 then
+		pill.Visible = false
+		return
+	end
+	pill.Visible = true
+	local bonus = math.floor((TaskConfig.streakMultiplier(streak) - 1) * 100 + 0.5)
+	label.Text = ("🔥 x%d STREAK  ·  +%d%%"):format(streak, bonus)
+	label.TextColor3 = if streak >= TaskConfig.STREAK_CAP then UITheme.Colors.Gold else UITheme.Colors.TextPrimary
+	if pop then
+		Kit.pop(pill, 0.6)
+	end
+	-- Draining bar: time left before the streak goes cold.
+	if streakTimerTween then
+		streakTimerTween:Cancel()
+	end
+	local remaining = math.max(0, TaskConfig.STREAK_IDLE_SECONDS - (os.clock() - streakAt))
+	fill.Size = UDim2.fromScale(remaining / TaskConfig.STREAK_IDLE_SECONDS, 1)
+	local tween = TweenService:Create(fill, TweenInfo.new(remaining, Enum.EasingStyle.Linear), {
+		Size = UDim2.fromScale(0, 1),
+	})
+	tween:Play()
+	streakTimerTween = tween
+end
+
+local function setStreak(value: number)
+	local previous = streak
+	streak = math.max(0, math.floor(value))
+	streakAt = os.clock()
+	refreshStreakPill(streak > previous)
+	if streak > previous and streak > 1 and streak % 5 == 0 then
+		Effects.toast(("🔥 %d STREAK! +%d%% task rewards"):format(streak, math.floor((TaskConfig.streakMultiplier(streak) - 1) * 100 + 0.5)), "reward")
+	elseif previous >= 3 and streak == 0 then
+		Effects.toast(("Streak lost at x%d"):format(previous), "error")
+	end
+end
+
 local function buildCard(parent: Instance, order: number, taskId: string, icon: string)
-	local def = TaskConfig[taskId]
+	local def = TaskConfig.get(taskId)
+	if not def then
+		return
+	end
 
 	local card = Kit.button({
 		Name = taskId,
-		Size = UDim2.fromOffset(96, 96),
+		Size = UDim2.fromOffset(CARD_SIZE, CARD_SIZE),
 		LayoutOrder = order,
 		Text = "",
 		ClipsDescendants = true,
@@ -52,7 +147,6 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		Position = UDim2.fromOffset(0, 8),
 		Text = icon,
 		TextSize = 34,
-		Font = Enum.Font.GothamBold,
 		ZIndex = 3,
 		Parent = card,
 	})
@@ -81,35 +175,73 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		Size = UDim2.fromScale(1, 1),
 		Text = "",
 		TextSize = 26,
-		Font = Enum.Font.GothamBlack,
 		ZIndex = 5,
 		Parent = card,
-	})
+	}, UITheme.Tags.Title)
 
 	local readyAt = 0
+	local cooldownToken = 0
 
-	local function activate()
-		if os.clock() < readyAt then
-			Sound.play("error")
-			return
-		end
-		Sound.play("click")
-		Kit.pop(card, 0.85)
-		completeTaskRemote:FireServer(taskId)
-
-		readyAt = os.clock() + def.cooldownSeconds
+	local function startCooldown(seconds: number)
+		cooldownToken += 1
+		local token = cooldownToken
+		readyAt = os.clock() + seconds
 		overlay.Size = UDim2.fromScale(1, 1)
-		TweenService:Create(overlay, TweenInfo.new(def.cooldownSeconds, Enum.EasingStyle.Linear), {
+		TweenService:Create(overlay, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {
 			Size = UDim2.fromScale(1, 0),
 		}):Play()
 		task.spawn(function()
-			while os.clock() < readyAt do
+			while os.clock() < readyAt and token == cooldownToken do
 				timer.Text = tostring(math.ceil(readyAt - os.clock()))
 				task.wait(0.2)
 			end
-			timer.Text = ""
-			Kit.pop(card, 1.12)
+			if token == cooldownToken then
+				timer.Text = ""
+				Kit.pop(card, 1.12)
+			end
 		end)
+	end
+
+	local function activate()
+		if busy or Minigames.isActive() or os.clock() < readyAt then
+			Sound.play("error")
+			Kit.pop(card, 0.92)
+			return
+		end
+		busy = true
+		Sound.play("click")
+		Kit.pop(card, 0.85)
+
+		local reply = requestStart(taskId)
+		if not reply then
+			busy = false
+			Effects.toast("Server didn't answer - try again", "error")
+			return
+		end
+		local seed = reply.seed
+		if seed == nil then
+			busy = false
+			if reply.reason == "cooldown" and reply.remaining and reply.remaining > 0 then
+				startCooldown(reply.remaining)
+			end
+			Sound.play("error")
+			return
+		end
+
+		local startedAt = os.clock()
+		local score = Minigames.run(taskId, seed, function(finalScore: number)
+			-- Never report sooner than the server's minimum session length.
+			local short = def.minSeconds + 0.15 - (os.clock() - startedAt)
+			if short > 0 then
+				task.wait(short)
+			end
+			completeTaskRemote:FireServer(taskId, finalScore)
+			startCooldown(def.cooldownSeconds)
+		end)
+		if score == nil then
+			cancelTaskRemote:FireServer(taskId)
+		end
+		busy = false
 	end
 
 	card.Activated:Connect(activate)
@@ -117,28 +249,103 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 	cards[taskId] = card
 end
 
+local function buildStreakPill(screenGui: ScreenGui, barHeight: number)
+	local pill = Kit.new("Frame", {
+		Name = "StreakPill",
+		Size = UDim2.fromOffset(230, 36),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -(14 + barHeight + 8)),
+		Visible = false,
+		Parent = screenGui,
+	}, UITheme.Tags.Panel)
+	Kit.corner(pill, 18)
+	Kit.stroke(pill, UITheme.Colors.Gold, 2, 0.1)
+	local label = Kit.label({
+		Name = "Text",
+		Size = UDim2.new(1, -16, 1, -6),
+		Position = UDim2.fromOffset(8, 0),
+		Text = "",
+		TextSize = 17,
+		Parent = pill,
+	}, UITheme.Tags.Title)
+	local track = Kit.new("Frame", {
+		Name = "Timer",
+		Size = UDim2.new(1, -28, 0, 3),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -4),
+		BackgroundColor3 = UITheme.Colors.BackgroundLight,
+		BorderSizePixel = 0,
+		Parent = pill,
+	})
+	local fill = Kit.new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = UITheme.Colors.Gold,
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	streakPill = pill
+	streakLabel = label
+	streakTimerFill = fill
+end
+
 function TaskBar.init(screenGui: ScreenGui)
+	Minigames.init(screenGui)
+
+	local barHeight = 120
 	local bar = Kit.new("Frame", {
 		Name = "TaskBar",
-		Size = UDim2.fromOffset(5 * 96 + 4 * 10 + 24, 120),
+		Size = UDim2.fromOffset(#TASK_ORDER * CARD_SIZE + (#TASK_ORDER - 1) * CARD_GAP + 24, barHeight),
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -14),
 		Parent = screenGui,
 	}, UITheme.Tags.Panel)
 	Kit.padding(bar, 12)
-	local layout = Kit.list(bar, 10, true)
+	local layout = Kit.list(bar, CARD_GAP, true)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 
 	for order, taskId in TASK_ORDER do
-		buildCard(bar, order, taskId, TaskConfig[taskId].icon)
+		local def = TaskConfig.get(taskId)
+		if def then
+			buildCard(bar, order, taskId, def.icon)
+		end
 	end
 
-	taskCompletedRemote.OnClientEvent:Connect(function(taskId: string, mogGain: number, cloutGain: number)
-		local card = cards[taskId]
-		if card then
-			Sound.play("coin")
-			Effects.rewardBurst(card, cloutGain, mogGain)
+	buildStreakPill(screenGui, barHeight)
+
+	taskCompletedRemote.OnClientEvent:Connect(
+		function(taskId: string, mogGain: number, cloutGain: number, gradeId: string?, newStreak: number?)
+			local card = cards[taskId]
+			if card then
+				Sound.play("coin")
+				Effects.rewardBurst(card, cloutGain, mogGain)
+				local grade = gradeId and TaskConfig.findGrade(gradeId)
+				if grade then
+					local center = card.AbsolutePosition + card.AbsoluteSize / 2
+					Effects.floatText(grade.label, grade.color, UDim2.fromOffset(center.X, center.Y - 70))
+				end
+			end
+			setStreak(newStreak or 0)
+		end
+	)
+
+	taskStreakRemote.OnClientEvent:Connect(function(value: number)
+		setStreak(value)
+	end)
+
+	-- Streak goes cold after STREAK_IDLE_SECONDS without a completion
+	-- (the server applies the same rule on the next completion).
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			if streak > 0 and os.clock() - streakAt > TaskConfig.STREAK_IDLE_SECONDS then
+				local lost = streak
+				streak = 0
+				refreshStreakPill(false)
+				if lost >= 3 then
+					Effects.toast(("Streak went cold at x%d"):format(lost), "error")
+				end
+			end
 		end
 	end)
 end

@@ -104,11 +104,11 @@ AuraVfxConfig.recipes = {
 
 	---------------------------------------------------------------- Uncommon
 	jawline_chain = {
-		primary = rgb(255, 200, 60),
-		secondary = rgb(255, 240, 160),
+		primary = rgb(235, 165, 20),
+		secondary = rgb(255, 215, 90),
 		elements = {
-			{ type = "ring", at = "head", offset = Vector3.new(0, -0.85, 0), radius = 0.72, count = 14, size = Vector3.new(0.3, 0.14, 0.07), shape = "Block", material = "Neon", color = { "primary", "secondary" }, faceOut = true, alternate = true, tilt = 12 },
-			{ type = "part", at = "head", offset = CFrame.new(0, -1.35, -0.72) * CFrame.Angles(0, 0, math.rad(45)), size = Vector3.new(0.34, 0.34, 0.12), material = "Glass", color = rgb(110, 230, 255), transparency = 0.05, spin = Vector3.new(0, 90, 0) },
+			{ type = "ring", at = "head", offset = Vector3.new(0, -0.95, -0.05), radius = 0.98, count = 16, size = Vector3.new(0.38, 0.2, 0.09), shape = "Block", material = "Neon", color = { "primary", "secondary" }, faceOut = true, alternate = true, tilt = -22 },
+			{ type = "part", at = "head", offset = CFrame.new(0, -1.62, -0.95) * CFrame.Angles(0, 0, math.rad(45)), size = Vector3.new(0.42, 0.42, 0.14), material = "Glass", color = rgb(110, 230, 255), transparency = 0.05, spin = Vector3.new(0, 90, 0) },
 			{ type = "emitter", at = "head", offset = Vector3.new(0, -1, -0.5), texture = T.sparkle, rate = 7, lifetime = { 0.4, 0.9 }, speed = { 0.5, 1.5 }, size = { 0.22, 0 }, spread = { 180, 180 }, light = 1, color = { "primary", "secondary" } },
 			{ type = "emitter", body = true, texture = T.glow, rate = 4, lifetime = { 1, 1.5 }, speed = { 0.2, 0.4 }, size = { 1.2, 2 }, transparency = { 0.8, 1 }, light = 0.8, color = "primary" },
 			{ type = "light", at = "torso", brightness = 1, range = 8, color = "primary" },
@@ -177,9 +177,9 @@ AuraVfxConfig.recipes = {
 	---------------------------------------------------------------- Epic
 	gyatt_wings = {
 		primary = rgb(255, 90, 200),
-		secondary = rgb(170, 90, 255),
+		secondary = rgb(110, 70, 255),
 		elements = {
-			{ type = "wings", at = "back", feathers = 6, length = 3.2, width = 0.55, spread = 70, flap = { amp = 18, speed = 3 }, colors = { "primary", "secondary" }, transparency = 0.1, tipTrail = true },
+			{ type = "wings", at = "back", feathers = 7, length = 3.8, width = 0.55, spread = 85, flap = { amp = 18, speed = 3 }, colors = { "primary", "secondary" }, transparency = 0.1, tipTrail = true },
 			{ type = "emitter", at = "back", texture = T.sparkle, rate = 16, lifetime = { 0.8, 1.4 }, speed = { 1, 3 }, size = { 0.35, 0 }, spread = { 80, 80 }, light = 1, color = { "primary", "secondary" } },
 			{ type = "emitter", at = "back", texture = T.glow, rate = 8, lifetime = { 1.5, 2.5 }, speed = { 0.5, 1.5 }, size = { 0.35, 0.1 }, accel = Vector3.new(0, -1.5, 0), rotSpeed = { -180, 180 }, light = 0.8, color = "primary" },
 			{ type = "emitter", body = true, texture = T.glow, rate = 6, lifetime = { 1, 1.5 }, speed = { 0.1, 0.3 }, size = { 2, 3 }, transparency = { 0.82, 1 }, light = 1, color = "secondary" },
@@ -205,8 +205,8 @@ AuraVfxConfig.recipes = {
 			{ type = "ring", at = "feet", offset = Vector3.new(0, 0.12, 0), radius = 3.2, count = 20, size = Vector3.new(0.5, 0.08, 0.16), shape = "Block", color = "primary", spin = 40 },
 			{ type = "ring", at = "feet", offset = Vector3.new(0, 0.14, 0), radius = 2.2, count = 7, size = Vector3.new(0.3, 0.08, 0.3), shape = "Block", color = "secondary", spin = -70, tumbleY = 180 },
 			{ type = "part", at = "feet", offset = CFrame.new(0, 0.06, 0) * CFrame.Angles(0, 0, math.rad(90)), size = Vector3.new(0.05, 7, 7), shape = "Cylinder", color = "primary", transparency = 0.75, pulse = { amp = 0.05, speed = 3 } },
-			{ type = "text", at = "root", offset = Vector3.new(-1.9, 0.4, -0.6), text = "6", size = 1.6, color = "secondary", bob = { amp = 0.45, speed = 4 }, font = "display" },
-			{ type = "text", at = "root", offset = Vector3.new(1.9, 0.4, -0.6), text = "7", size = 1.6, color = "secondary", bob = { amp = 0.45, speed = 4, phase = math.pi }, font = "display" },
+			{ type = "text", at = "root", offset = Vector3.new(1.9, 0.4, -0.6), text = "6", size = 1.6, color = "secondary", bob = { amp = 0.45, speed = 4 }, font = "display" },
+			{ type = "text", at = "root", offset = Vector3.new(-1.9, 0.4, -0.6), text = "7", size = 1.6, color = "secondary", bob = { amp = 0.45, speed = 4, phase = math.pi }, font = "display" },
 			{ type = "emitter", at = "feet", texture = T.vortex, rate = 14, lifetime = { 1, 1.6 }, speed = { 3, 6 }, size = { 0.8, 0 }, spread = { 12, 12 }, light = 1, color = { "primary", "secondary" } },
 			{ type = "emitter", body = true, texture = T.sparkle, rate = 10, lifetime = { 0.5, 1 }, speed = { 0.5, 1.5 }, size = { 0.3, 0 }, light = 1, color = "secondary" },
 			{ type = "light", at = "feet", offset = Vector3.new(0, 1, 0), brightness = 2.5, range = 12, color = "primary" },
@@ -276,6 +276,8 @@ AuraVfxConfig.recipes = {
 			{ type = "part", at = "head", offset = CFrame.new(0.45, 0.6, 0) * CFrame.Angles(0, 0, math.rad(-35)), size = Vector3.new(0.18, 0.7, 0.18), shape = "Block", color = "primary" },
 			{ type = "part", at = "head", offset = CFrame.new(0.72, 1.02, 0.05) * CFrame.Angles(0, 0, math.rad(-65)), size = Vector3.new(0.13, 0.5, 0.13), shape = "Block", color = "secondary" },
 			{ type = "ring", at = "feet", offset = Vector3.new(0, 0.12, 0), radius = 3.6, count = 24, size = Vector3.new(0.6, 0.08, 0.14), shape = "Block", color = "primary", spin = 25 },
+			-- Giant cursed halo wheel behind the body.
+			{ type = "ring", at = "torso", offset = Vector3.new(0, 0.6, 1.6), plane = "vertical", radius = 3.4, count = 30, size = Vector3.new(0.12, 0.7, 0.08), shape = "Block", color = { "primary", "secondary" }, faceOut = true, spin = 30, pulse = { amp = 0.06, speed = 2.5 } },
 			{ type = "text", at = "root", offset = Vector3.new(2.6, 1.6, 0), text = "🐐", size = 1.5, bob = { amp = 0.3, speed = 1.5 } },
 			{ type = "emitter", body = true, texture = T.fire, rate = 26, lifetime = { 0.5, 1 }, speed = { 2, 5 }, size = { 2.8, 0.4 }, transparency = { 0.2, 1 }, accel = Vector3.new(0, 7, 0), rotSpeed = { -90, 90 }, light = 1, color = { "primary", rgb(80, 0, 10) } },
 			{ type = "emitter", at = "head", offset = Vector3.new(0, 1.45, 0), texture = T.sparks, rate = 20, lifetime = { 0.5, 1 }, speed = { 2, 5 }, size = { 0.4, 0 }, spread = { 180, 30 }, light = 1, color = { "secondary", "primary" } },
@@ -307,8 +309,8 @@ AuraVfxConfig.recipes = {
 		highlight = true,
 		cycleHue = true, -- slowly shifts through cosmic hues even unmutated
 		elements = {
-			{ type = "figure8", at = "root", offset = Vector3.new(0, 0.4, 0), count = 26, scale = 4.2, speed = 0.6, size = 0.34, colors = { "primary", "secondary" }, trail = true },
-			{ type = "figure8", at = "head", offset = Vector3.new(0, 1.7, 0), plane = "vertical", count = 16, scale = 1.4, speed = 1.2, size = 0.18, colors = { "secondary", "primary" } },
+			{ type = "figure8", at = "root", offset = Vector3.new(0, 0.4, 0), count = 30, scale = 6.5, speed = 0.6, size = 0.5, colors = { "primary", "secondary" }, trail = true },
+			{ type = "figure8", at = "head", offset = Vector3.new(0, 1.7, 0), plane = "vertical", count = 18, scale = 2.4, speed = 1.2, size = 0.26, colors = { "secondary", "primary" } },
 			{ type = "ring", at = "root", offset = Vector3.new(0, 0.2, 0), radius = 1.8, count = 6, size = Vector3.new(0.22, 0.22, 0.22), shape = "Ball", color = rgb(255, 255, 255), spin = 240, wave = { amp = 1.4, speed = 2.5 }, trail = true },
 			{ type = "emitter", body = true, texture = T.sparkle, rate = 30, lifetime = { 1, 2 }, speed = { 1, 4 }, size = { 0.55, 0 }, light = 1, color = { "primary", "secondary" } },
 			{ type = "emitter", at = "feet", offset = Vector3.new(0, 0.1, 0), texture = T.vortex, rate = 4, lifetime = { 1.6, 1.6 }, speed = { 0.01, 0.01 }, size = { 6, 9 }, transparency = { 0.4, 1 }, spread = { 0, 0 }, orientation = "VelocityPerpendicular", rotSpeed = { 60, 120 }, light = 1, color = { "secondary", "primary" } },

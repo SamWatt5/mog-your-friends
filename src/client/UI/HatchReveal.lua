@@ -1,8 +1,15 @@
--- Full-screen capsule opening: the capsule shakes harder and harder, then
--- bursts into one card per Aura, colored by rarity. Rare+ pulls get a
--- longer build-up and a bigger sound, the dopamine beat of every hatching sim.
+-- Full-screen capsule opening. The capsule shakes harder and harder while
+-- light rays leak through spreading cracks, then a rarity-colored flash
+-- bursts it into one card per Aura. Each card flips from a "?" back to a
+-- face showing a live 3D preview of your avatar wearing the Aura
+-- (client/World/AuraVfx), falling back to the icon art.
+--   Mythic+: a 2-second dramatic pause, a bigger burst and the legendary sting.
+--   Secret:  full-screen rainbow rays takeover.
+-- Click during the build-up to fast-forward; click (or wait) to close.
+-- Results that arrive mid-animation queue up and play next.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
@@ -19,16 +26,96 @@ local Sound = require(script.Parent.Parent.Sound)
 
 local HatchReveal = {}
 
+local MYTHIC_RANK = 5
+local SECRET_RANK = 6
+local RAY_COUNT = 12 -- each ray spans the full diameter, so 24 spokes
+local TAKEOVER_RAYS = 18
+local PREVIEW_ALL_UP_TO = 3 -- 3D previews on every card for small pulls, Epic+ only beyond
+
 local overlay: Frame
+local rays: Frame
+local rayFrames: { Frame } = {}
+local takeover: Frame
+local takeoverRays: { Frame } = {}
+local takeoverTitle: TextLabel
+local glow: Frame
+local glowGradient: UIGradient
 local capsuleIcon: ImageLabel
 local capsuleEmoji: TextLabel
-local glow: Frame
+local cracks: Frame
+local flash: Frame
+local bigTitle: TextLabel
 local cardRow: Frame
 local hint: TextLabel
 local queue = {}
 local playing = false
 
-local function buildCard(result, index: number): Frame
+-- Per-play state, reset by play().
+local phase = "idle" -- "charging" | "revealed" | "idle"
+local skipRequested = false
+local closeCurrent: (() -> ())? = nil
+local previewCleanups: { () -> () } = {}
+local rayState = { speed = 20, hue = false }
+local animConnection: RBXScriptConnection? = nil
+
+local auraVfxModule = nil
+local function getAuraVfx()
+	if auraVfxModule == nil then
+		local ok, result = pcall(function()
+			return require(script.Parent.Parent.World.AuraVfx)
+		end)
+		auraVfxModule = ok and result or false
+		if not ok then
+			warn("[HatchReveal] AuraVfx unavailable:", result)
+		end
+	end
+	return auraVfxModule or nil
+end
+
+-- task.wait that returns early once the player asks to fast-forward.
+local function skippableWait(seconds: number)
+	local elapsed = 0
+	while elapsed < seconds and not skipRequested do
+		elapsed += task.wait()
+	end
+end
+
+local function tween(instance: Instance, seconds: number, props, style: Enum.EasingStyle?, direction: Enum.EasingDirection?): Tween
+	local t = TweenService:Create(instance, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), props)
+	t:Play()
+	return t
+end
+
+local function setRays(color: Color3, transparency: number, seconds: number)
+	for _, ray in rayFrames do
+		ray.BackgroundColor3 = color
+		if seconds > 0 then
+			tween(ray, seconds, { BackgroundTransparency = transparency })
+		else
+			ray.BackgroundTransparency = transparency
+		end
+	end
+end
+
+local function addCrack(color: Color3)
+	local length = math.random(40, 95)
+	local crack = Kit.new("Frame", {
+		Size = UDim2.fromOffset(4, 0),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(math.random(30, 70) / 100, math.random(25, 60) / 100),
+		Rotation = math.random(-80, 80),
+		BackgroundColor3 = color:Lerp(Color3.new(1, 1, 1), 0.55),
+		BorderSizePixel = 0,
+		ZIndex = 113,
+		Parent = cracks,
+	})
+	Kit.new("UIStroke", { Color = color, Thickness = 2, Transparency = 0.2, Parent = crack })
+	tween(crack, 0.12, { Size = UDim2.fromOffset(4, length) })
+end
+
+---------------------------------------------------------------- cards
+
+local function buildFace(result, holder: Frame, withPreview: boolean): Frame
 	local def, mutation = AuraUtil.parse(result.itemId)
 	local rarityColor = RarityConfig[result.rarity] and RarityConfig[result.rarity].color or Color3.new(1, 1, 1)
 	local mutationDef = mutation and MutationConfig.byName[mutation]
@@ -37,14 +124,30 @@ local function buildCard(result, index: number): Frame
 	-- Chunky trading-card look: thick dark outline, rarity-colored rim,
 	-- rarity gradient body, and a rarity banner across the bottom.
 	local card = Kit.new("Frame", {
-		Size = UDim2.fromOffset(184, 240),
-		LayoutOrder = index,
+		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundColor3 = accent,
 		ZIndex = 112,
-		Parent = cardRow,
+		Visible = false,
+		Parent = holder,
 	})
 	Kit.corner(card, 20)
 	Kit.stroke(card, UITheme.Colors.Outline, 5)
+	if mutation == "Rainbow" then
+		local rim = Kit.new("UIGradient", {
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)),
+				ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 230, 60)),
+				ColorSequenceKeypoint.new(0.66, Color3.fromRGB(70, 200, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 80, 255)),
+			}),
+			Parent = card,
+		})
+		card.BackgroundColor3 = Color3.new(1, 1, 1)
+		card:SetAttribute("SpinGradient", true)
+		rim.Name = "RainbowRim"
+	end
 
 	local body = Kit.new("Frame", {
 		Size = UDim2.new(1, -10, 1, -10),
@@ -60,7 +163,7 @@ local function buildCard(result, index: number): Frame
 		Parent = body,
 	})
 
-	-- Soft glow disc behind the icon.
+	-- Soft glow disc behind the icon / 3D preview.
 	local halo = Kit.new("Frame", {
 		Size = UDim2.fromOffset(130, 130),
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -90,6 +193,39 @@ local function buildCard(result, index: number): Frame
 	}, Art.aura(result.itemId), "✨")
 	if icon:IsA("TextLabel") then
 		Kit.textStroke(icon, 3)
+	end
+
+	if withPreview then
+		local AuraVfx = getAuraVfx()
+		if AuraVfx then
+			local viewport = Kit.new("ViewportFrame", {
+				Size = UDim2.fromOffset(150, 128),
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0, 58),
+				BackgroundTransparency = 1,
+				ZIndex = 114,
+				Parent = body,
+			})
+			local ok, cleanup = pcall(AuraVfx.buildPreview, viewport, result.itemId)
+			if ok and cleanup then
+				table.insert(previewCleanups, cleanup)
+				icon.Visible = false
+				-- Keep the art as a little badge in the corner.
+				local badge = Kit.icon({
+					Size = UDim2.fromOffset(40, 40),
+					Position = UDim2.fromOffset(6, 6),
+					TextSize = 30,
+					TextColor3 = accent,
+					ZIndex = 115,
+					Parent = body,
+				}, Art.aura(result.itemId), "✨")
+				if badge:IsA("TextLabel") then
+					Kit.textStroke(badge, 2)
+				end
+			else
+				viewport:Destroy()
+			end
+		end
 	end
 
 	local nameLabel = Kit.label({
@@ -153,11 +289,67 @@ local function buildCard(result, index: number): Frame
 		Kit.corner(tagLabel, 13)
 		Kit.stroke(tagLabel, UITheme.Colors.Outline, 2.5)
 	end
-
-	-- Tilt in from a slight angle as it pops.
-	card.Rotation = if index % 2 == 0 then 8 else -8
-	TweenService:Create(card, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
 	return card
+end
+
+-- A face-down card: rarity-colored back with a big "?", which squashes
+-- away (the flip) to reveal the face.
+local function buildCard(result, index: number, withPreview: boolean): (Frame, () -> ())
+	local rarityColor = RarityConfig[result.rarity] and RarityConfig[result.rarity].color or Color3.new(1, 1, 1)
+	local rank = AuraUtil.rarityIndex(result.rarity)
+	local holder = Kit.new("Frame", {
+		Size = UDim2.fromOffset(184, 240),
+		LayoutOrder = index,
+		BackgroundTransparency = 1,
+		ZIndex = 112,
+		Parent = cardRow,
+	})
+	local face = buildFace(result, holder, withPreview)
+
+	local back = Kit.new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = rarityColor,
+		ZIndex = 117,
+		Parent = holder,
+	})
+	Kit.corner(back, 20)
+	Kit.stroke(back, UITheme.Colors.Outline, 5)
+	Kit.new("UIGradient", {
+		Color = ColorSequence.new(rarityColor:Lerp(Color3.new(1, 1, 1), 0.35), rarityColor:Lerp(Color3.new(0, 0, 0), 0.35)),
+		Rotation = 45,
+		Parent = back,
+	})
+	local question = Kit.label({
+		Size = UDim2.fromScale(1, 0.6),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Text = "?",
+		TextScaled = true,
+		Font = UITheme.Fonts.Display,
+		ZIndex = 118,
+		Parent = back,
+	})
+	Kit.textStroke(question, 4)
+
+	holder.Rotation = if index % 2 == 0 then 8 else -8
+	tween(holder, 0.4, { Rotation = 0 }, Enum.EasingStyle.Back)
+
+	local function flip()
+		if not back.Parent then
+			return
+		end
+		local squash = tween(back, if rank >= MYTHIC_RANK then 0.2 else 0.12, { Size = UDim2.fromScale(0, 1) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		squash.Completed:Wait()
+		back.Visible = false
+		face.Visible = true
+		Kit.pop(face, if rank >= MYTHIC_RANK then 0.4 else 0.7)
+		face.Rotation = if index % 2 == 0 then -6 else 6
+		tween(face, 0.45, { Rotation = 0 }, Enum.EasingStyle.Back)
+		Sound.play(if rank >= 4 then "reward" else "pop")
+	end
+	return holder, flip
 end
 
 local function bestRarityIndex(results): number
@@ -168,81 +360,292 @@ local function bestRarityIndex(results): number
 	return best
 end
 
+---------------------------------------------------------------- animation loop
+
+local function startAnimating()
+	if animConnection then
+		return
+	end
+	local clock = 0
+	local signal = (RunService :: any).PreRender or RunService.RenderStepped
+	animConnection = signal:Connect(function(dt)
+		clock += dt
+		rays.Rotation = (rays.Rotation + dt * rayState.speed) % 360
+		glowGradient.Rotation = (glowGradient.Rotation - dt * 90) % 360
+		if takeover.Visible then
+			takeover.Rotation = (takeover.Rotation + dt * 35) % 360
+			for i, ray in takeoverRays do
+				ray.BackgroundColor3 = Color3.fromHSV((i / TAKEOVER_RAYS + clock * 0.35) % 1, 0.85, 1)
+			end
+			takeoverTitle.TextColor3 = Color3.fromHSV((clock * 0.6) % 1, 0.6, 1)
+		end
+		if rayState.hue then
+			local color = Color3.fromHSV((clock * 0.25) % 1, 0.7, 1)
+			for _, ray in rayFrames do
+				ray.BackgroundColor3 = color
+			end
+		end
+		for _, holder in cardRow:GetChildren() do
+			local rim = holder:IsA("Frame") and holder:FindFirstChild("RainbowRim", true)
+			if rim and rim:IsA("UIGradient") then
+				rim.Rotation = (rim.Rotation + dt * 120) % 360
+			end
+		end
+	end)
+end
+
+local function stopAnimating()
+	if animConnection then
+		animConnection:Disconnect()
+		animConnection = nil
+	end
+end
+
+---------------------------------------------------------------- play
+
 local function play(capsuleId: string, results)
 	playing = true
+	phase = "charging"
+	skipRequested = false
 	local capsule = CapsuleConfig.byId[capsuleId]
 	local best = bestRarityIndex(results)
+	local bestColor = RarityConfig[RarityConfig.order[best]].color
+	local capsuleColor = capsule and capsule.color or UITheme.Colors.Violet
 
 	Kit.clear(cardRow)
+	Kit.clear(cracks)
 	overlay.Visible = true
 	overlay.BackgroundTransparency = 1
-	TweenService:Create(overlay, TweenInfo.new(0.2), { BackgroundTransparency = 0.25 }):Play()
+	tween(overlay, 0.2, { BackgroundTransparency = 0.25 })
+	takeover.Visible = false
+	bigTitle.Visible = false
+	flash.BackgroundTransparency = 1
+	rayState.speed, rayState.hue = 20, false
+	rays.Visible = true
+	setRays(capsuleColor, 1, 0)
+	local rayScale = rays:FindFirstChildOfClass("UIScale") :: UIScale
+	rayScale.Scale = 0.6
+	startAnimating()
 
 	capsuleIcon.Visible = true
 	local capsuleArt = Art.get("capsule", capsuleId)
 	capsuleIcon.Image = capsuleArt or ""
 	capsuleEmoji.Visible = capsuleArt == nil
-	glow.BackgroundColor3 = capsule and capsule.color or UITheme.Colors.Violet
+	capsuleIcon.ImageTransparency = 0
+	glow.BackgroundColor3 = capsuleColor
 	glow.Size = UDim2.fromOffset(220, 220)
 	glow.BackgroundTransparency = 0.5
 	glow.Visible = true
 	capsuleIcon.Rotation = 0
 	capsuleIcon.Size = UDim2.fromOffset(180, 180)
+	capsuleIcon.Position = UDim2.fromScale(0.5, 0.45)
 	hint.Text = capsule and capsule.name or ""
 
-	-- Shake: more wobbles and a longer build-up for better pulls.
-	local shakes = 4 + math.max(0, best - 2) * 2
+	-- Build-up: more (and wilder) shakes for better pulls. Rays fade in and
+	-- cracks spread as it charges; the hint invites a fast-forward click.
+	local shakes = 5 + math.max(0, best - 2) * 2
 	Sound.play("shake")
 	for i = 1, shakes do
-		local angle = (i % 2 == 0 and 1 or -1) * (8 + i * 2)
-		TweenService:Create(capsuleIcon, TweenInfo.new(0.08), { Rotation = angle }):Play()
-		task.wait(0.09 + i * 0.01)
+		if skipRequested then
+			break
+		end
+		local progress = i / shakes
+		local amplitude = 6 + 24 * progress
+		local angle = (i % 2 == 0 and 1 or -1) * amplitude
+		local jitter = math.floor(2 + 10 * progress)
+		tween(capsuleIcon, 0.07, {
+			Rotation = angle,
+			Position = UDim2.new(0.5, math.random(-jitter, jitter), 0.45, math.random(-jitter, jitter)),
+			Size = UDim2.fromOffset(180 + 50 * progress, 180 + 50 * progress),
+		})
+		tween(glow, 0.07, {
+			Size = UDim2.fromOffset(220 + 120 * progress, 220 + 120 * progress),
+			BackgroundTransparency = 0.5 - 0.25 * progress,
+		})
+		setRays(capsuleColor:Lerp(Color3.new(1, 1, 1), 0.3), 1 - 0.65 * progress, 0.07)
+		rayScale.Scale = 0.6 + 0.4 * progress
+		rayState.speed = 20 + 80 * progress
+		if i % 2 == 0 then
+			addCrack(capsuleColor)
+		end
+		if i == math.ceil(shakes / 2) and i > 2 then
+			Sound.play("shake")
+		end
+		if i == 2 then
+			hint.Text = "Click to skip"
+		end
+		task.wait(math.max(0.05, 0.13 - progress * 0.06))
 	end
-	-- Flash in the best rarity's color right before the burst.
-	local bestColor = RarityConfig[RarityConfig.order[best]].color
+
+	-- Mythic+: dramatic pause. Lights down, rays turn the rarity color, the
+	-- capsule heart-beats, then BOOM.
+	if best >= MYTHIC_RANK and not skipRequested then
+		tween(overlay, 0.25, { BackgroundTransparency = 0.04 })
+		setRays(bestColor, 0.35, 0.3)
+		rayState.speed = 8
+		glow.BackgroundColor3 = bestColor
+		hint.Text = "..."
+		capsuleIcon.Rotation = 0
+		capsuleIcon.Position = UDim2.fromScale(0.5, 0.45)
+		for beat = 1, 4 do
+			if skipRequested then
+				break
+			end
+			addCrack(bestColor)
+			tween(capsuleIcon, 0.12, { Size = UDim2.fromOffset(250, 250) }, Enum.EasingStyle.Back)
+			tween(glow, 0.12, { Size = UDim2.fromOffset(420, 420), BackgroundTransparency = 0.15 })
+			skippableWait(0.14)
+			tween(capsuleIcon, 0.33, { Size = UDim2.fromOffset(225, 225) })
+			tween(glow, 0.33, { Size = UDim2.fromOffset(330, 330), BackgroundTransparency = 0.4 })
+			if beat == 3 then
+				hint.Text = "!!!"
+			end
+			skippableWait(0.36)
+		end
+	end
+
+	-- Burst: flash in the best rarity's color, rays blow out.
+	phase = "burst"
+	local big = best >= MYTHIC_RANK
 	glow.BackgroundColor3 = bestColor
-	TweenService:Create(glow, TweenInfo.new(0.2), { Size = UDim2.fromOffset(900, 900), BackgroundTransparency = 1 }):Play()
-	TweenService:Create(capsuleIcon, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-		Size = UDim2.fromOffset(320, 320),
+	tween(glow, 0.25, { Size = UDim2.fromOffset(big and 1400 or 900, big and 1400 or 900), BackgroundTransparency = 1 })
+	tween(capsuleIcon, 0.2, {
+		Size = UDim2.fromOffset(big and 420 or 320, big and 420 or 320),
 		Rotation = 0,
-	}):Play()
+		ImageTransparency = 1,
+	}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	flash.BackgroundColor3 = if big then Color3.new(1, 1, 1) else bestColor
+	flash.BackgroundTransparency = if big then 0 else 0.15
+	if big then
+		task.delay(0.12, function()
+			flash.BackgroundColor3 = bestColor
+		end)
+	end
+	tween(flash, big and 0.9 or 0.45, { BackgroundTransparency = 1 })
+	setRays(bestColor, if big then 0.25 else 0.5, 0.15)
+	tween(rayScale, 0.35, { Scale = if big then 1.8 else 1.25 }, Enum.EasingStyle.Back)
+	rayState.speed = if big then 45 else 25
+	Sound.play(if big then "legendary" elseif best >= 4 then "reward" else "pop")
 	task.wait(0.2)
 	capsuleIcon.Visible = false
 	glow.Visible = false
+	Kit.clear(cracks)
 
-	Sound.play(best >= 4 and "legendary" or "reward")
+	if best >= SECRET_RANK then
+		-- Full-screen rainbow takeover behind the cards.
+		takeover.Visible = true
+		takeover.Rotation = 0
+		for _, ray in takeoverRays do
+			ray.BackgroundTransparency = 1
+			tween(ray, 0.3, { BackgroundTransparency = 0.3 })
+		end
+		rayState.hue = true
+		takeoverTitle.Visible = true
+		Kit.pop(takeoverTitle, 0.3)
+		task.delay(2.5, function()
+			if takeover.Visible then
+				for _, ray in takeoverRays do
+					tween(ray, 0.8, { BackgroundTransparency = 0.7 })
+				end
+				tween(takeoverTitle, 0.5, { TextTransparency = 1 })
+			end
+		end)
+		takeoverTitle.TextTransparency = 0
+	elseif big then
+		bigTitle.Text = string.upper(RarityConfig.order[best]) .. "!!"
+		bigTitle.TextColor3 = bestColor
+		bigTitle.TextTransparency = 0
+		bigTitle.Visible = true
+		Kit.pop(bigTitle, 0.3)
+		task.delay(1.6, function()
+			tween(bigTitle, 0.4, { TextTransparency = 1 })
+		end)
+	end
+
+	-- Deal the cards face-down, then flip them one by one (best last).
+	local flips = {}
 	for index, result in results do
-		local card = buildCard(result, index)
-		Kit.pop(card, 0.3)
-		task.wait(0.12)
+		local withPreview = #results <= PREVIEW_ALL_UP_TO or AuraUtil.rarityIndex(result.rarity) >= 4
+		local holder, flip = buildCard(result, index, withPreview)
+		Kit.pop(holder, 0.3)
+		table.insert(flips, { flip = flip, rank = AuraUtil.rarityIndex(result.rarity) })
+		task.wait(if skipRequested then 0.03 else 0.08)
+	end
+	table.sort(flips, function(a, b)
+		return a.rank < b.rank
+	end)
+	task.wait(if skipRequested then 0.05 else 0.2)
+	for _, item in flips do
+		if skipRequested then
+			task.spawn(item.flip)
+		else
+			item.flip()
+			task.wait(if item.rank >= MYTHIC_RANK then 0.3 else 0.08)
+		end
 	end
 	hint.Text = "Click anywhere to continue"
+	phase = "revealed"
 
-	-- Auto-dismiss after a moment, or on click.
+	-- Auto-dismiss after a moment, or on click. Faster when more are queued.
 	local closed = false
 	local function close()
 		if closed then
 			return
 		end
 		closed = true
+		closeCurrent = nil
+		phase = "idle"
+		for _, cleanup in previewCleanups do
+			pcall(cleanup)
+		end
+		table.clear(previewCleanups)
+		Kit.clear(cardRow)
 		overlay.Visible = false
+		takeover.Visible = false
+		takeoverTitle.Visible = false
+		bigTitle.Visible = false
+		stopAnimating()
 		playing = false
 		if #queue > 0 then
 			local nextEntry = table.remove(queue, 1)
 			task.spawn(play, nextEntry.capsuleId, nextEntry.results)
 		end
 	end
-	local connection
-	connection = overlay.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			connection:Disconnect()
-			close()
-		end
-	end)
-	task.delay(best >= 4 and 6 or 3.5, function()
-		connection:Disconnect()
-		close()
-	end)
+	closeCurrent = close
+	local holdTime = if best >= SECRET_RANK then 7 elseif best >= 4 then 6 else 3.5
+	if #queue > 0 then
+		holdTime = math.min(holdTime, 2)
+	end
+	task.delay(holdTime, close)
+end
+
+---------------------------------------------------------------- init
+
+local function makeRay(parent: Instance, rotation: number, width: number, length: number, zIndex: number): Frame
+	local ray = Kit.new("Frame", {
+		Size = UDim2.fromOffset(width, length),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Rotation = rotation,
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	-- Bright in the middle, fading out at both ends: a sunburst spoke.
+	Kit.new("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.35, 0.55),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(0.65, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Parent = ray,
+	})
+	return ray
 end
 
 function HatchReveal.init(screenGui: ScreenGui)
@@ -257,17 +660,72 @@ function HatchReveal.init(screenGui: ScreenGui)
 		Parent = screenGui,
 	})
 
+	-- Secret takeover: huge rainbow spokes filling the whole screen.
+	takeover = Kit.new("Frame", {
+		Name = "Takeover",
+		Size = UDim2.fromOffset(0, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.45),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 110,
+		Parent = overlay,
+	})
+	for i = 1, TAKEOVER_RAYS do
+		local ray = makeRay(takeover, i * (180 / TAKEOVER_RAYS), 140, 3200, 110)
+		ray.BackgroundColor3 = Color3.fromHSV(i / TAKEOVER_RAYS, 0.85, 1)
+		table.insert(takeoverRays, ray)
+	end
+	takeoverTitle = Kit.label({
+		Size = UDim2.new(1, 0, 0, 90),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.06),
+		Text = "SECRET!!",
+		TextSize = 84,
+		Font = UITheme.Fonts.Display,
+		Visible = false,
+		ZIndex = 121,
+		Parent = overlay,
+	})
+	Kit.textStroke(takeoverTitle, 5)
+
+	-- Sunburst behind the capsule (12 full-diameter rays = 24 spokes).
+	rays = Kit.new("Frame", {
+		Name = "Rays",
+		Size = UDim2.fromOffset(0, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.45),
+		BackgroundTransparency = 1,
+		ZIndex = 111,
+		Parent = overlay,
+	})
+	Kit.new("UIScale", { Scale = 1, Parent = rays })
+	for i = 1, RAY_COUNT do
+		table.insert(rayFrames, makeRay(rays, i * (180 / RAY_COUNT), 46, 1500, 111))
+	end
+
 	glow = Kit.new("Frame", {
 		Size = UDim2.fromOffset(220, 220),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
 		BackgroundTransparency = 0.5,
 		Visible = false,
-		ZIndex = 110,
+		ZIndex = 112,
 		Parent = overlay,
 	})
 	Kit.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = glow })
 	Kit.stroke(glow, Color3.new(1, 1, 1), 4, 0.4)
+	-- Rotating striped gradient = a swirling energy disc.
+	glowGradient = Kit.new("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+			ColorSequenceKeypoint.new(0.25, Color3.fromRGB(200, 200, 200)),
+			ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(200, 200, 200)),
+			ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
+		}),
+		Parent = glow,
+	})
 
 	-- ImageLabel so capsule art can drop in; the emoji child covers capsules without art.
 	capsuleIcon = Kit.new("ImageLabel", {
@@ -276,14 +734,20 @@ function HatchReveal.init(screenGui: ScreenGui)
 		Position = UDim2.fromScale(0.5, 0.45),
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = 111,
+		ZIndex = 113,
 		Parent = overlay,
 	})
 	capsuleEmoji = Kit.label({
 		Size = UDim2.fromScale(1, 1),
 		Text = "💊",
 		TextScaled = true,
-		ZIndex = 111,
+		ZIndex = 113,
+		Parent = capsuleIcon,
+	})
+	cracks = Kit.new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 113,
 		Parent = capsuleIcon,
 	})
 
@@ -292,12 +756,42 @@ function HatchReveal.init(screenGui: ScreenGui)
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
 		BackgroundTransparency = 1,
-		ZIndex = 111,
+		ZIndex = 114,
 		Parent = overlay,
 	})
 	local layout = Kit.list(cardRow, 16, true)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+	-- Fit the whole reveal (cards, capsule, titles) on short phone screens:
+	-- the pieces are built at 1080p pixel sizes, so scale the overlay's
+	-- contents down when the screen is shorter than ~430px or too narrow
+	-- for 3 cards (UIScale on the overlay scales every child).
+	local fit = Instance.new("UIScale")
+	fit.Parent = overlay
+	local function refit()
+		local size = screenGui.AbsoluteSize
+		local s = math.clamp(math.min(size.Y / 430, size.X / 640), 0.45, 1)
+		fit.Scale = s
+		-- UIScale also shrinks the overlay itself; oversize it so the dark
+		-- backdrop still covers the full screen after scaling.
+		overlay.Size = UDim2.fromScale(1 / s, 1 / s)
+	end
+	screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	refit()
+
+	bigTitle = Kit.label({
+		Size = UDim2.new(1, 0, 0, 80),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.08),
+		Text = "",
+		TextSize = 72,
+		Font = UITheme.Fonts.Display,
+		Visible = false,
+		ZIndex = 121,
+		Parent = overlay,
+	})
+	Kit.textStroke(bigTitle, 5)
 
 	hint = Kit.label({
 		Size = UDim2.new(1, 0, 0, 30),
@@ -306,10 +800,32 @@ function HatchReveal.init(screenGui: ScreenGui)
 		Text = "",
 		TextSize = 24,
 		TextColor3 = UITheme.Colors.TextPrimary,
-		ZIndex = 111,
+		ZIndex = 121,
 		Parent = overlay,
 	})
 	Kit.textStroke(hint, 3)
+
+	flash = Kit.new("Frame", {
+		Name = "Flash",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 125,
+		Parent = overlay,
+	})
+
+	-- One input handler for the whole reveal: fast-forward while charging,
+	-- close once the cards are out.
+	overlay.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		if phase == "charging" or phase == "burst" then
+			skipRequested = true
+		elseif phase == "revealed" and closeCurrent then
+			closeCurrent()
+		end
+	end)
 
 	Net.get("CapsuleResult").OnClientEvent:Connect(function(capsuleId: string, results)
 		if playing then

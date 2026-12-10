@@ -1,105 +1,68 @@
--- Shows each equipped Aura as a particle effect around the character, so
--- other players can see (and want) what you've got. Rarer Auras emit
--- more and bigger particles; mutations recolor them (Rainbow cycles).
+-- Tells every client which Auras a player is wearing; the clients build
+-- the actual VFX (client/World/AuraVfx.lua, recipes in
+-- Shared/Config/AuraVfxConfig) so spinning halos, wings and rainbow
+-- cycling cost no replication. Two Player attributes:
+--   AuraVfx      = the best equipped item id ("rizz_crown|Gold"), "" = none
+--   AuraVfxExtra = the other equipped item ids, comma separated
+-- Player (not character) attributes survive respawns, so there's no
+-- CharacterAdded race.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
-local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
-local MutationConfig = require(ReplicatedStorage.Shared.Config.MutationConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local InventoryService = require(script.Parent.InventoryService)
 
 local AuraVisualService = {}
 
-local ATTACHMENT_NAME = "AuraFX"
+local ATTR_BEST = "AuraVfx"
+local ATTR_EXTRA = "AuraVfxExtra"
+local MAX_EXTRAS = 8
 
-local RAINBOW = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)),
-	ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 200, 60)),
-	ColorSequenceKeypoint.new(0.4, Color3.fromRGB(90, 230, 110)),
-	ColorSequenceKeypoint.new(0.6, Color3.fromRGB(70, 170, 255)),
-	ColorSequenceKeypoint.new(0.8, Color3.fromRGB(170, 90, 255)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 80, 200)),
-})
-
-local function colorFor(itemId: string): ColorSequence
-	local def, mutation = AuraUtil.parse(itemId)
-	if mutation == "Rainbow" then
-		return RAINBOW
-	elseif mutation then
-		return ColorSequence.new(MutationConfig.byName[mutation].color)
-	end
-	return ColorSequence.new(def and RarityConfig[def.rarity].color or Color3.new(1, 1, 1))
-end
-
-local function buildEmitter(itemId: string, slot: number): ParticleEmitter?
+-- Higher rarity wins, then the bigger mutation multiplier.
+local function score(itemId: string): number
 	local def, mutation = AuraUtil.parse(itemId)
 	if not def then
-		return nil
+		return -1
 	end
-	local rank = AuraUtil.rarityIndex(def.rarity) -- 1..6
+	return AuraUtil.rarityIndex(def.rarity) * 1000 + AuraUtil.mutationMultiplier(mutation)
+end
 
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Name = "Aura" .. slot
-	emitter.Texture = def.particle
-	emitter.Color = colorFor(itemId)
-	emitter.LightEmission = 0.8
-	emitter.Rate = 3 + rank * 3 + (mutation and 6 or 0)
-	emitter.Lifetime = NumberRange.new(0.8, 1.6)
-	emitter.Speed = NumberRange.new(0.5, 1.5 + rank * 0.3)
-	emitter.SpreadAngle = Vector2.new(180, 180)
-	emitter.RotSpeed = NumberRange.new(-90, 90)
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15 + rank * 0.05),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	emitter.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.2),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	emitter.LockedToPart = false
-	return emitter
+function AuraVisualService.bestOf(equipped: { string }): (string?, { string })
+	local bestId, bestScore, bestIndex = nil, -1, nil
+	for index, itemId in equipped do
+		local s = score(itemId)
+		if s > bestScore then
+			bestId, bestScore, bestIndex = itemId, s, index
+		end
+	end
+	local extras = {}
+	for index, itemId in equipped do
+		if index ~= bestIndex and AuraUtil.isValid(itemId) and #extras < MAX_EXTRAS then
+			table.insert(extras, itemId)
+		end
+	end
+	return bestId, extras
 end
 
 function AuraVisualService.refresh(player: Player)
 	local data = PlayerDataStore.get(player)
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not data or not root then
+	if not data then
 		return
 	end
-
-	local old = root:FindFirstChild(ATTACHMENT_NAME)
-	if old then
-		old:Destroy()
-	end
-
-	local attachment = Instance.new("Attachment")
-	attachment.Name = ATTACHMENT_NAME
-	for slot, itemId in data.equipped do
-		local emitter = buildEmitter(itemId, slot)
-		if emitter then
-			emitter.Parent = attachment
-		end
-	end
-	attachment.Parent = root
+	local best, extras = AuraVisualService.bestOf(data.equipped or {})
+	player:SetAttribute(ATTR_BEST, best or "")
+	player:SetAttribute(ATTR_EXTRA, table.concat(extras, ","))
 end
 
-local function onPlayerAdded(player: Player)
-	player.CharacterAdded:Connect(function(character)
-		character:WaitForChild("HumanoidRootPart", 10)
-		AuraVisualService.refresh(player)
-	end)
-end
-
-Players.PlayerAdded:Connect(onPlayerAdded)
-for _, player in Players:GetPlayers() do
-	onPlayerAdded(player)
-end
-
+PlayerDataStore.onLoaded(AuraVisualService.refresh)
 InventoryService.onEquippedChanged(AuraVisualService.refresh)
+
+-- Players already in the game when this module loads (Studio Play Solo).
+for _, player in Players:GetPlayers() do
+	AuraVisualService.refresh(player)
+end
 
 return AuraVisualService

@@ -16,6 +16,7 @@
 local InsertService = game:GetService("InsertService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local ZFight = require(game:GetService("ReplicatedStorage").Shared.ZFight)
 local PetConfig = require(ReplicatedStorage.Shared.Config.PetConfig)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
@@ -570,6 +571,8 @@ local function buildProcedural(def: PetConfig.PetDef): Model
 		end
 	end
 
+	-- Before welding: coplanar overlapping faces (ears, eyes, shine) flicker.
+	ZFight.fix(model, 0.02) -- pet parts are tiny: a 0.1 nudge would show
 	local root = makeRoot(model, k)
 	weldAll(model, root)
 	tagModel(model, def, spec.float == true)

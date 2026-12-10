@@ -28,12 +28,15 @@ local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
 -- ids match TutorialService.STEPS
+-- Instructions are 4-word chevrons ("go there › do this"): readable in one
+-- glance. The small line under it says why, in a few words.
 local STEP_INFO = {
-	grind = { title = "Do your first grind!", body = "Walk to 💪 Jaw Reps (follow the beam) or tap its card below." },
-	capsule = { title = "Open a capsule!", body = "Hit the 💊 Capsule Machine or the Capsules button and hatch an Aura." },
-	equip = { title = "Equip your Aura!", body = "Open ✨ Auras and smash ⚡ Equip Best. Auras farm Clout for you." },
-	quests = { title = "Check your Quests!", body = "Open 📜 Quests. Finish them every day for free capsules." },
+	grind = { go = "Follow beam", act = "Do reps", why = "Earns Mog + Clout" },
+	capsule = { go = "Tap Capsules", act = "Hatch one", why = "Auras farm Clout for you" },
+	equip = { go = "Open Auras", act = "Equip Best", why = "Best Auras, most Clout" },
+	quests = { go = "Open Quests", act = "Claim rewards", why = "Free capsules every day" },
 }
+local CHEVRON = '<font color="#FFD23F"> › </font>'
 local DONE_LABEL = {
 	grind = "First grind",
 	capsule = "First capsule",
@@ -57,7 +60,7 @@ UITheme.apply(screenGui)
 
 local card = Kit.new("Frame", {
 	Name = "TutorialCard",
-	Size = UDim2.fromOffset(320, 132),
+	Size = UDim2.fromOffset(370, 120),
 	AnchorPoint = Vector2.new(1, 1),
 	Position = UDim2.new(1, -14, 1, -150),
 	Visible = false,
@@ -76,18 +79,19 @@ local stepLabel = Kit.label({
 	Parent = card,
 })
 local titleLabel = Kit.label({
-	Size = UDim2.new(1, -28, 0, 28),
+	Size = UDim2.new(1, -28, 0, 32),
 	Position = UDim2.fromOffset(14, 30),
 	Text = "",
-	TextSize = 22,
+	TextSize = 24,
+	RichText = true,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 2,
 	Parent = card,
 })
 Kit.textStroke(titleLabel, 2)
 local bodyLabel = Kit.label({
-	Size = UDim2.new(1, -28, 0, 44),
-	Position = UDim2.fromOffset(14, 60),
+	Size = UDim2.new(1, -28, 0, 24),
+	Position = UDim2.fromOffset(14, 64),
 	Text = "",
 	TextSize = 15,
 	TextWrapped = true,
@@ -358,8 +362,8 @@ local function renderCard()
 	end
 	local info = STEP_INFO[s.stepId]
 	stepLabel.Text = ("TUTORIAL  %d/%d"):format(s.step, s.total or 4)
-	titleLabel.Text = info.title
-	bodyLabel.Text = info.body
+	titleLabel.Text = info.go .. CHEVRON .. info.act
+	bodyLabel.Text = info.why
 	Kit.clear(dots)
 	for i = 1, s.total or 4 do
 		local dot = Kit.new("Frame", {

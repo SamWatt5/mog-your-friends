@@ -8,6 +8,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ZFight = require(ReplicatedStorage.Shared.ZFight)
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
@@ -233,6 +234,7 @@ function PetIncubator.build(): Model
 	prompt.Parent = body
 
 	model.PrimaryPart = body
+	ZFight.fix(model) -- nest/glow layers share faces
 	model.Parent = workspace
 	task.spawn(placeDisplayPets, model, center)
 	return model

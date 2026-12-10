@@ -27,6 +27,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local ModelLoader = require(script.Parent.ModelLoader)
 local WorldKit = require(script.Parent.WorldKit)
+local ZFight = require(ReplicatedStorage.Shared.ZFight)
 local ZoneService = require(script.Parent.ZoneService)
 local ZoneBuilder = require(script.Parent.ZoneBuilder)
 require(script.Parent.WorldLeaderboards)
@@ -755,6 +756,12 @@ function WorldBuilder.build()
 				end
 			end
 		end
+	end
+
+	-- Coplanar overlapping faces flicker: nudge the smaller part 0.1 studs.
+	local moved = ZFight.fix(world)
+	if moved > 0 then
+		print(("[WorldBuilder] z-fighting: nudged %d parts"):format(moved))
 	end
 end
 

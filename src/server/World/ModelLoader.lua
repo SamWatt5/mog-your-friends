@@ -1,7 +1,10 @@
--- Swaps the primitive station decorations built by WorldBuilder for the
--- ForgeGUI props listed in Shared.Config.ModelAssets.
+-- Swaps the primitive station decorations built by WorldBuilder / ZoneBuilder
+-- for props. Voxel props (server/World/VoxelProps) come first: every
+-- ModelAssets key plus the area task stations (gd_*, sp_*, sm_*) has one,
+-- built instantly with no asset loading. Only a key VoxelProps doesn't know
+-- falls back to the old ForgeGUI path below.
 --
--- Each prop is loaded with InsertService:LoadAsset (yields; one thread per
+-- A fallback prop is loaded with InsertService:LoadAsset (yields; one thread per
 -- station), fitted to the station disc, anchored and parented under the
 -- station model. The ProximityPrompt part (Pedestal / Body) and its
 -- billboard are kept: the part just turns invisible and the billboard and
@@ -13,6 +16,18 @@ local InsertService = game:GetService("InsertService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ModelAssets = require(ReplicatedStorage.Shared.Config.ModelAssets)
+local VoxelProps = require(script.Parent.VoxelProps)
+
+-- Fit for stations that only exist as voxel props (area task stations sit on
+-- the same 16-stud disc as the hub stations).
+local VOXEL_DEFAULT: ModelAssets.Entry = {
+	id = 0,
+	height = 9,
+	footprint = 13,
+	scale = 1,
+	offset = Vector3.zero,
+	rotationY = 0,
+}
 
 local ModelLoader = {}
 
@@ -120,13 +135,21 @@ local function place(station: Model, key: string, entry: ModelAssets.Entry)
 	-- Top of the station's Base disc (cylinder lying on its side: X = thickness).
 	local DISC_TOP = disc.Position.Y + disc.Size.X / 2
 
-	local model = fetch(entry.id)
-	if not model then
-		return
+	local model = VoxelProps.build(key, Vector3.new(entry.footprint, entry.height, entry.footprint))
+	if model then
+		-- Voxel props come fitted, anchored and with their own collision.
+		if entry.scale ~= 1 then
+			model:ScaleTo(entry.scale)
+		end
+	else
+		model = if entry.id > 0 then fetch(entry.id) else nil
+		if not model then
+			return
+		end
+		prepare(model)
+		fit(model, entry)
 	end
 	model.Name = "Prop_" .. key
-	prepare(model)
-	fit(model, entry)
 
 	-- Re-pivot at the world-axis bounding-box bottom-centre, then drop that
 	-- onto the disc facing the plaza.
@@ -166,6 +189,21 @@ end
 -- bust in Sigma Summit): scaled to `height`, bottom-centre at `cframe`.
 -- Async; nothing happens if the asset can't load.
 function ModelLoader.placeDecor(key: string, cframe: CFrame, height: number, parent: Instance, tint: Color3?)
+	if VoxelProps.has(key) then
+		local model = VoxelProps.build(key, Vector3.new(0, height, 0)) :: Model
+		model.Name = "Decor_" .. key
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.CastShadow = true
+				if tint and d.Material ~= Enum.Material.Neon then
+					d.Color = tint
+				end
+			end
+		end
+		model:PivotTo(cframe)
+		model.Parent = parent
+		return
+	end
 	local entry = ModelAssets[key]
 	if not entry or not entry.id or entry.id <= 0 then
 		return
@@ -201,12 +239,19 @@ end
 
 function ModelLoader.load(world: Instance)
 	for _, station in world:GetChildren() do
+		-- Decor that WorldKit.asset already built from VoxelProps (tagged Decor)
+		-- isn't a station: nothing to place on it.
+		if station:GetAttribute("Decor") then
+			continue
+		end
 		if not station:IsA("Model") then
 			continue
 		end
 		local key = station.Name:match("^Station_(.+)$") or station.Name
 		local entry = ModelAssets[key]
-		if entry and entry.id and entry.id > 0 then
+		if VoxelProps.has(key) then
+			task.spawn(place, station, key, entry or VOXEL_DEFAULT)
+		elseif entry and entry.id and entry.id > 0 then
 			task.spawn(place, station, key, entry)
 		end
 	end

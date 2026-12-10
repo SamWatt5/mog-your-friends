@@ -1,10 +1,13 @@
 -- Builds the whole world at server start, entirely from code so it lives
--- in git (Creator Store decor is cloned from ServerStorage.WorldAssets,
--- with primitive fallbacks when an asset is missing):
+-- in git. Everything is voxel art: props come from VoxelProps (via
+-- WorldKit.asset, with WorldAssets / primitive fallbacks), solid shapes are
+-- Shared.Voxel builds or stepped voxel discs:
 --   * sunny daytime lighting (summer sky, soft haze, light bloom); zones
 --     tween their own look on the client (client/World/ZoneClient)
---   * all ground as Terrain, regenerated from scratch on every build
---     (WorldKit.resetTerrain): lawns, hills, cobbled paths, fountain pond
+--   * all ground as blocky 4-stud voxel tiles (WorldKit ground: the old
+--     Terrain helpers paint a column grid, WorldKit.flushGround merges it
+--     into parts in workspace.World.Ground): lawns, terraced hills, cobbled
+--     paths, flower beds, the fountain pond
 --   * zone 1, Looksmax Plaza: white-stone plaza with a colonnade and string
 --     lights, five grind stations (ProximityPrompts with TaskId + ZoneId),
 --     capsule machine and reward/ascend pads (OpenPanel), three zone gates,
@@ -30,6 +33,7 @@ local WorldKit = require(script.Parent.WorldKit)
 local ZFight = require(ReplicatedStorage.Shared.ZFight)
 local ZoneService = require(script.Parent.ZoneService)
 local ZoneBuilder = require(script.Parent.ZoneBuilder)
+local Voxel = require(ReplicatedStorage.Shared.Voxel)
 require(script.Parent.WorldLeaderboards)
 
 local part, decor, disc = WorldKit.part, WorldKit.decor, WorldKit.disc
@@ -137,7 +141,7 @@ local GROUND_TOP = 0.6 -- grass sits a little below the plaza paving (PLAZA_TOP)
 local POND_CENTER = polar(102, -40, 0)
 local STATUE_CENTER = polar(100, -140, 0)
 
--- Terrain: lawns, hills, cobbled paths, flower beds and the fountain pond.
+-- Voxel ground: lawns, hills, cobbled paths, flower beds and the fountain pond.
 local function buildHubTerrain()
 	-- One grass sheet under the whole map (zones paint their own ground on
 	-- top), so the old Baseplate is never seen.
@@ -145,14 +149,16 @@ local function buildHubTerrain()
 
 	-- Rolling hills on the horizon (a gap to the north keeps the view of
 	-- Sigma Summit's mountain open).
+	-- Fewer, broader hills than the Terrain version: as 16-stud voxel
+	-- terraces each one costs ~35 parts.
 	local rng = Random.new(5)
-	for i = 1, 16 do
-		local angle = i * (360 / 16) + rng:NextNumber(-6, 6)
+	for i = 1, 11 do
+		local angle = i * (360 / 11) + rng:NextNumber(-6, 6)
 		if angle > 248 and angle < 292 then
 			continue
 		end
-		local r = rng:NextNumber(255, 330)
-		WorldKit.ball(M.Grass, polar(r, angle, rng:NextNumber(-48, -30)), rng:NextNumber(55, 80))
+		local r = rng:NextNumber(265, 330)
+		WorldKit.ball(M.Grass, polar(r, angle, rng:NextNumber(-52, -36)), rng:NextNumber(62, 84))
 	end
 
 	-- Cobbled apron around the plaza and paths out to the features.
@@ -194,39 +200,54 @@ local function buildGround(world: Folder)
 
 	buildHubTerrain()
 
-	-- Plaza paving: a warm white stone disc with a rose-quartz curb, a rose
-	-- ring inlay and a four-point star around the spawn.
-	disc("PlazaCurb", Vector3.zero, PLAZA_RADIUS + 1.6, 2, PLAZA_TOP - 0.05, {
-		Color = ROSE,
-		Material = Enum.Material.Marble,
-		Parent = world,
-	})
-	disc("Plaza", Vector3.zero, PLAZA_RADIUS, 2, PLAZA_TOP, {
-		Color = PAVING,
-		Material = Enum.Material.Pavement,
-		Parent = world,
-	})
-	disc("RingInlay", Vector3.zero, 31, 0.2, PLAZA_TOP + 0.06, {
-		Color = ROSE,
-		Material = Enum.Material.Marble,
-		CastShadow = false,
-		Parent = world,
-	})
-	disc("RingInlayInner", Vector3.zero, 28.5, 0.2, PLAZA_TOP + 0.08, {
-		Color = PAVING,
-		Material = Enum.Material.Pavement,
-		CastShadow = false,
-		Parent = world,
-	})
-	for i = 0, 3 do
-		decor({
-			Name = "StarInlay",
-			Size = Vector3.new(2.2, 0.2, 31),
-			CFrame = CFrame.new(0, PLAZA_TOP + 0.02, 0) * CFrame.Angles(0, math.rad(45 + i * 90), 0) * CFrame.new(0, 0, -15),
-			Color = GOLD,
-			Material = Enum.Material.Marble,
-			Parent = world,
+	-- Plaza paving: a voxel circle of 4-stud tiles laid as 8-stud paving
+	-- slabs in three warm stone shades, a rose-quartz curb, a rose ring
+	-- inlay and a gold four-point star (diagonal staircases) round the spawn.
+	do
+		local g = Voxel.grid()
+		local rng = Random.new(17)
+		local n = math.ceil((PLAZA_RADIUS + 4) / 4)
+		local slabShade = {}
+		for i = -n, n - 1 do
+			for j = -n, n - 1 do
+				local x, z = (i + 0.5) * 4, (j + 0.5) * 4
+				local d = math.sqrt(x * x + z * z)
+				local key: string? = nil
+				if d <= PLAZA_RADIUS - 4 then
+					local tile = (i // 2) * 1000 + (j // 2)
+					slabShade[tile] = slabShade[tile] or (if rng:NextNumber() < 0.55 then "pave1" else "pave" .. rng:NextInteger(2, 3))
+					key = slabShade[tile]
+					if d > 27 and d <= 31 then
+						key = "rose"
+					elseif d <= 30 and i == j or d <= 30 and i == -j - 1 then
+						key = "gold"
+					end
+				elseif d <= PLAZA_RADIUS + 1.6 then
+					key = "curb"
+				end
+				if key then
+					g:set(i, 0, j, key)
+				end
+			end
+		end
+		local _, parts = g:build({
+			parent = world,
+			name = "Plaza",
+			unit = 4,
+			origin = CFrame.new(0, PLAZA_TOP - 4, 0),
+			palette = {
+				pave1 = PAVING,
+				pave2 = Voxel.shade(PAVING, 0.05),
+				pave3 = Voxel.shade(PAVING, -0.04),
+				rose = { color = ROSE, jitter = 0.02 },
+				curb = { color = Voxel.shade(ROSE, 0.08), jitter = 0.02 },
+				gold = { color = GOLD, jitter = 0 },
+			},
+			jitter = 0.015,
 		})
+		for _, p in parts do
+			p.CanTouch = false
+		end
 	end
 	-- Spawn circle: white stone pad with a neon ring (accent).
 	disc("SpawnRing", Vector3.zero, 13, 1.1, PLAZA_TOP + 0.15, {
@@ -237,7 +258,7 @@ local function buildGround(world: Folder)
 	})
 	disc("SpawnPad", Vector3.zero, 11.5, 1.2, PLAZA_TOP + 0.2, {
 		Color = STONE,
-		Material = Enum.Material.Marble,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = world,
 	})
 
@@ -260,30 +281,28 @@ local function buildGround(world: Folder)
 	for i = 1, columnCount do
 		local angle = (i / columnCount) * 360 + 15
 		local position = polar(PLAZA_RADIUS - 2.5, angle, PLAZA_TOP)
-		local model = Instance.new("Model")
-		model.Name = "Column"
-		part({ Name = "Plinth", Size = Vector3.new(5, 1.2, 5), CFrame = CFrame.new(position + Vector3.new(0, 0.6, 0)), Color = STONE, Material = Enum.Material.Marble, Parent = model })
-		part({
-			Name = "Shaft",
-			ClassName = "Part",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(15, 3, 3),
-			CFrame = CFrame.new(position + Vector3.new(0, 1.2 + 7.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = STONE,
-			Material = Enum.Material.Marble,
-			Parent = model,
-		})
-		decor({ Name = "Capital", Size = Vector3.new(4.6, 1.2, 4.6), CFrame = CFrame.new(position + Vector3.new(0, 16.8, 0)), Color = STONE, Material = Enum.Material.Marble, Parent = model })
-		decor({ Name = "GoldBand", Size = Vector3.new(3.3, 0.5, 3.3), CFrame = CFrame.new(position + Vector3.new(0, 15.95, 0)), Color = GOLD, Material = Enum.Material.Metal, Parent = model })
-		decor({
-			Name = "Urn",
-			ClassName = "Part",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(2, 3.6, 3.6),
-			CFrame = CFrame.new(position + Vector3.new(0, 18.4, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = ROSE,
-			Material = Enum.Material.SmoothPlastic,
-			Parent = model,
+		-- Voxel column (1-stud cells): plinth, square shaft, gold band,
+		-- capital and a rounded rose urn on top.
+		local g = Voxel.grid()
+		g:box(-2, 0, -2, 2, 0, 2, "stone")
+		g:box(-1, 1, -1, 1, 14, 1, "stone")
+		g:box(-1, 1, -1, 1, 1, 1, "stoneDark")
+		g:box(-2, 15, -2, 2, 15, 2, "gold")
+		g:box(-2, 16, -2, 2, 16, 2, "stone")
+		g:cylinder(0, 0, 17, 18, 2.3, "urn")
+		g:box(-1, 18, -1, 1, 18, 1, "soil")
+		local model = g:build({
+			name = "Column",
+			unit = 1,
+			centered = true,
+			origin = CFrame.new(position),
+			palette = {
+				stone = STONE,
+				stoneDark = Voxel.shade(STONE, 0.12),
+				gold = { color = GOLD, jitter = 0 },
+				urn = ROSE,
+				soil = Color3.fromRGB(112, 80, 56),
+			},
 		})
 		WorldKit.asset(if i % 2 == 0 then "BushA" else "BushB", CFrame.new(position + Vector3.new(0, 19, 0)) * CFrame.Angles(0, math.rad(i * 40), 0), model, {
 			height = 4.5,
@@ -326,22 +345,14 @@ local function buildPanelPad(world: Folder, name: string, panel: string, labelTe
 	local model = Instance.new("Model")
 	model.Name = name
 
-	part({
-		Name = "Base",
-		ClassName = "Part",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(1.4, 20, 20),
-		CFrame = CFrame.new(position + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+	-- Voxel discs; Base keeps the lying-cylinder convention (Size.X =
+	-- thickness) that ModelLoader uses to find the disc top.
+	disc("Base", position, 10, 1.4, position.Y + 1.7, {
 		Color = STONE,
-		Material = Enum.Material.Marble,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
-	part({
-		Name = "Glow",
-		ClassName = "Part",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(1.2, 23, 23),
-		CFrame = CFrame.new(position + Vector3.new(0, 0.85, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+	disc("Glow", position, 11.5, 1.2, position.Y + 1.45, {
 		Color = color,
 		Material = Enum.Material.Neon,
 		CastShadow = false,
@@ -350,29 +361,23 @@ local function buildPanelPad(world: Folder, name: string, panel: string, labelTe
 	local body = part({
 		Name = "Body",
 		Size = Vector3.new(8, 9, 8),
+		Material = Enum.Material.SmoothPlastic,
 		CFrame = CFrame.lookAt(position, Vector3.zero).Rotation + position + Vector3.new(0, 6.2, 0),
 		Color = STONE,
-		Material = Enum.Material.Marble,
 		Parent = model,
 	})
-	local dome = part({
-		Name = "Dome",
-		ClassName = "Part",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(8, 8, 8),
-		CFrame = CFrame.new(position + Vector3.new(0, 13.5, 0)),
+	local dome = WorldKit.blob("Dome", position + Vector3.new(0, 13.5, 0), Vector3.new(4, 4, 4), 1, {
 		Color = color,
 		Material = Enum.Material.Glass,
 		Transparency = 0.35,
 		CanCollide = false,
+		CanTouch = false,
 		Parent = model,
 	})
 	local core = decor({
 		Name = "Core",
-		ClassName = "Part",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(3.5, 3.5, 3.5),
-		CFrame = CFrame.new(position + Vector3.new(0, 13.5, 0)),
+		Size = Vector3.new(2.6, 2.6, 2.6),
+		CFrame = CFrame.new(position + Vector3.new(0, 13.5, 0)) * CFrame.Angles(math.rad(45), 0, math.rad(45)),
 		Color = color,
 		Material = Enum.Material.Neon,
 		Parent = model,
@@ -403,7 +408,7 @@ local function buildGates(world: Folder)
 		local cframe = CFrame.lookAt(gatePos, Vector3.new(0, PLAZA_TOP, 0))
 		ZoneBuilder.gate(world, zone, cframe)
 
-		-- Walkway (cobbled terrain, buildHubTerrain) with neon edge strips.
+		-- Walkway (cobbled voxel ground, buildHubTerrain) with neon edge strips.
 		local mid = polar((PLAZA_RADIUS + GATE_RADIUS) / 2, angle, PLAZA_TOP)
 		local along = CFrame.lookAt(mid, Vector3.new(0, mid.Y, 0))
 		for _, side in { -1, 1 } do
@@ -421,7 +426,7 @@ local function buildGates(world: Folder)
 				Size = Vector3.new(24, 3.6, 2.6),
 				CFrame = CFrame.lookAt(polar(GATE_RADIUS, angle, GROUND_TOP + 1.6), Vector3.new(0, GROUND_TOP + 1.6, 0)) * CFrame.new(side * 28, 0, 0),
 				Color = HEDGE,
-				Material = Enum.Material.LeafyGrass,
+				Material = Enum.Material.SmoothPlastic,
 				Parent = world,
 			})
 		end
@@ -469,7 +474,7 @@ local function buildLeaderboards(world: Folder)
 				Size = Vector3.new(2.4, 5, 2.4),
 				CFrame = cframe * CFrame.new(side * 9, -19.5, 0.5),
 				Color = STONE,
-				Material = Enum.Material.Marble,
+				Material = Enum.Material.SmoothPlastic,
 				Parent = model,
 			})
 		end
@@ -478,15 +483,13 @@ local function buildLeaderboards(world: Folder)
 			Size = Vector3.new(28, 1.6, 5),
 			CFrame = cframe * CFrame.new(0, -21.4, 0.5),
 			Color = ROSE,
-			Material = Enum.Material.Marble,
+			Material = Enum.Material.SmoothPlastic,
 			Parent = model,
 		})
 		local crown = decor({
 			Name = "Topper",
-			ClassName = "Part",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(3, 3, 3),
-			CFrame = cframe * CFrame.new(0, 20, 0.5),
+			Size = Vector3.new(2.6, 2.6, 2.6),
+			CFrame = cframe * CFrame.new(0, 20, 0.5) * CFrame.Angles(math.rad(45), 0, math.rad(45)),
 			Color = def.color,
 			Material = Enum.Material.Neon,
 			Parent = model,
@@ -515,7 +518,7 @@ local function bush(world: Instance, position: Vector3, height: number, blossom:
 		shadows = false,
 	})
 	if not placed then
-		decor({ Name = "Bush", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(height * 1.3, height, height * 1.3), CFrame = CFrame.new(position + Vector3.new(0, height * 0.45, 0)), Color = blossom or HEDGE, Material = Enum.Material.LeafyGrass, Parent = world })
+		WorldKit.blob("Bush", position + Vector3.new(0, height * 0.5, 0), Vector3.new(height * 0.65, height * 0.5, height * 0.65), 1, { Color = blossom or HEDGE, Material = Enum.Material.SmoothPlastic, CanCollide = false, CanTouch = false, CastShadow = false, Parent = world })
 	end
 end
 
@@ -525,10 +528,10 @@ local function buildArch(world: Folder)
 	model.Name = "LooksmaxArch"
 	local base = CFrame.lookAt(Vector3.new(0, 0.6, 76), Vector3.new(0, 0.6, 0)) -- front faces the plaza
 	for _, side in { -1, 1 } do
-		part({ Name = "Plinth", Size = Vector3.new(7.5, 2, 7.5), CFrame = base * CFrame.new(side * 25, 1, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
-		part({ Name = "Pier", Size = Vector3.new(5.5, 32, 5.5), CFrame = base * CFrame.new(side * 25, 18, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
-		decor({ Name = "PierBand", Size = Vector3.new(5.9, 1, 5.9), CFrame = base * CFrame.new(side * 25, 8, 0), Color = ROSE, Material = Enum.Material.Marble, Parent = model })
-		decor({ Name = "Capital", Size = Vector3.new(7.5, 2, 7.5), CFrame = base * CFrame.new(side * 25, 35, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+		part({ Name = "Plinth", Size = Vector3.new(7.5, 2, 7.5), CFrame = base * CFrame.new(side * 25, 1, 0), Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = model })
+		part({ Name = "Pier", Size = Vector3.new(5.5, 32, 5.5), CFrame = base * CFrame.new(side * 25, 18, 0), Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = model })
+		decor({ Name = "PierBand", Size = Vector3.new(5.9, 1, 5.9), CFrame = base * CFrame.new(side * 25, 8, 0), Color = ROSE, Material = Enum.Material.SmoothPlastic, Parent = model })
+		decor({ Name = "Capital", Size = Vector3.new(7.5, 2, 7.5), CFrame = base * CFrame.new(side * 25, 35, 0), Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = model })
 		-- Planters at the feet of the arch.
 		for _, f in { -1, 1 } do
 			local p = (base * CFrame.new(side * 25 + f * 6, 0, -5)).Position
@@ -536,9 +539,9 @@ local function buildArch(world: Folder)
 			bush(model, p + Vector3.new(0, 2.2, 0), 4.5, BLOSSOMS[(side + f + 4) % #BLOSSOMS + 1], side * 3 + f)
 		end
 	end
-	local lintel = part({ Name = "Lintel", Size = Vector3.new(60, 7, 6), CFrame = base * CFrame.new(0, 39.5, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+	local lintel = part({ Name = "Lintel", Size = Vector3.new(60, 7, 6), CFrame = base * CFrame.new(0, 39.5, 0), Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = model })
 	decor({ Name = "LintelTrim", Size = Vector3.new(60.4, 1, 6.4), CFrame = base * CFrame.new(0, 36.4, 0), Color = GOLD, Material = Enum.Material.Neon, Parent = model })
-	decor({ Name = "Cornice", Size = Vector3.new(62, 1.4, 7.4), CFrame = base * CFrame.new(0, 43.7, 0), Color = ROSE, Material = Enum.Material.Marble, Parent = model })
+	decor({ Name = "Cornice", Size = Vector3.new(62, 1.4, 7.4), CFrame = base * CFrame.new(0, 43.7, 0), Color = ROSE, Material = Enum.Material.SmoothPlastic, Parent = model })
 	local crest = decor({
 		Name = "Crest",
 		Size = Vector3.new(4, 4, 4),
@@ -569,9 +572,9 @@ local function buildStatue(world: Folder)
 	model.Name = "GigachadStatue"
 	local c = STATUE_CENTER
 	local facing = CFrame.lookAt(Vector3.new(c.X, 0, c.Z), Vector3.new(0, 0, 0))
-	disc("StatueStep", c, 8.5, 1.6, 1.8, { Color = STONE, Material = Enum.Material.Marble, Parent = model })
-	disc("StatueStep2", c, 6.5, 1.6, 3.4, { Color = ROSE, Material = Enum.Material.Marble, Parent = model })
-	local block = part({ Name = "StatueBlock", Size = Vector3.new(7, 8, 7), CFrame = facing.Rotation + Vector3.new(c.X, 7.4, c.Z), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+	disc("StatueStep", c, 8.5, 1.6, 1.8, { Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = model })
+	disc("StatueStep2", c, 6.5, 1.6, 3.4, { Color = ROSE, Material = Enum.Material.SmoothPlastic, Parent = model })
+	local block = part({ Name = "StatueBlock", Size = Vector3.new(7, 8, 7), CFrame = facing.Rotation + Vector3.new(c.X, 7.4, c.Z), Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = model })
 	decor({ Name = "StatueCap", Size = Vector3.new(8, 1, 8), CFrame = facing.Rotation + Vector3.new(c.X, 11.9, c.Z), Color = GOLD, Material = Enum.Material.Metal, Parent = model })
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
@@ -597,7 +600,7 @@ end
 local function buildPond(world: Folder)
 	local c = POND_CENTER
 	if not WorldKit.asset("Fountain", CFrame.new(c.X, -0.6, c.Z), world, { height = 13, collide = true, shadows = true }) then
-		disc("FountainBowl", c, 6, 3, 2.5, { Color = STONE, Material = Enum.Material.Marble, Parent = world })
+		disc("FountainBowl", c, 6, 3, 2.5, { Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = world })
 	end
 	local spray = decor({ Name = "FountainSpray", Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(c.X, 13, c.Z), Transparency = 1, CanQuery = false, Parent = world })
 	WorldKit.emitter(spray, {
@@ -648,12 +651,12 @@ local function buildHubDecor(world: Folder)
 		local placed = WorldKit.tree(trees[index % #trees + 1], position, world, 28 + (index % 3) * 5, canopy, index * 47)
 		if not placed then
 			part({ Name = "TreeTrunk", Size = Vector3.new(2.5, 14, 2.5), CFrame = CFrame.new(position + Vector3.new(0, 7, 0)), Color = Color3.fromRGB(120, 84, 60), Material = Enum.Material.Wood, Parent = world })
-			decor({ Name = "TreeTop", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(14, 12, 14), CFrame = CFrame.new(position + Vector3.new(0, 17, 0)), Color = canopy, Material = Enum.Material.LeafyGrass, CastShadow = true, Parent = world })
+			decor({ Name = "TreeTop", Size = Vector3.new(12, 10, 12), CFrame = CFrame.new(position + Vector3.new(0, 18, 0)), Color = canopy, Material = Enum.Material.SmoothPlastic, CastShadow = true, Parent = world })
 		end
 	end
 	local rng = Random.new(23)
-	for i = 1, 26 do
-		local angle = i * (360 / 26) + rng:NextNumber(-5, 5)
+	for i = 1, 17 do
+		local angle = i * (360 / 17) + rng:NextNumber(-6, 6)
 		if nearAny(angle, gateAngles, 14) then
 			continue
 		end
@@ -667,7 +670,7 @@ local function buildHubDecor(world: Folder)
 		local lamp = WorldKit.asset("StreetLamp", CFrame.lookAt(position, Vector3.new(0, GROUND_TOP, 0)), world, { height = 20, collide = true })
 		if not lamp then
 			part({ Name = "LampPole", Size = Vector3.new(1, 18, 1), CFrame = CFrame.new(position + Vector3.new(0, 9, 0)), Color = Color3.fromRGB(60, 56, 64), Material = Enum.Material.Metal, Parent = world })
-			local bulb = decor({ Name = "LampBulb", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(2.5, 2.5, 2.5), CFrame = CFrame.new(position + Vector3.new(0, 19, 0)), Color = UITheme.Colors.Gold, Material = Enum.Material.Neon, Parent = world })
+			local bulb = decor({ Name = "LampBulb", Size = Vector3.new(2.2, 2.2, 2.2), CFrame = CFrame.new(position + Vector3.new(0, 19, 0)), Color = UITheme.Colors.Gold, Material = Enum.Material.Neon, Parent = world })
 			WorldKit.light(bulb, UITheme.Colors.Gold, 22, 1.5)
 		end
 		for _, offset in { -7, 7 } do
@@ -702,11 +705,11 @@ local function buildHubDecor(world: Folder)
 		local color = if i % 2 == 0 then Color3.fromRGB(140, 80, 235) else Color3.fromRGB(240, 70, 160)
 		WorldKit.sign(world, s[1], CFrame.lookAt(position, Vector3.new(0, position.Y, 0)), Vector2.new(24, 8), color, s[2], {
 			board = STONE,
-			material = Enum.Material.Marble,
+			material = Enum.Material.SmoothPlastic,
 			stroke = Color3.fromRGB(255, 255, 255),
 			subColor = Color3.fromRGB(80, 70, 96),
 		})
-		part({ Name = "SignPost", Size = Vector3.new(1.5, 8.5, 1.5), CFrame = CFrame.new(position - Vector3.new(0, 8.5, 0)), Color = STONE, Material = Enum.Material.Marble, Parent = world })
+		part({ Name = "SignPost", Size = Vector3.new(1.5, 8.5, 1.5), CFrame = CFrame.new(position - Vector3.new(0, 8.5, 0)), Color = STONE, Material = Enum.Material.SmoothPlastic, Parent = world })
 	end
 
 	-- Drifting golden pollen over the plaza.
@@ -723,7 +726,7 @@ function WorldBuilder.build()
 	world.Name = "World"
 
 	setupLighting()
-	WorldKit.resetTerrain() -- idempotent: wipes and regenerates all terrain
+	WorldKit.resetTerrain(world) -- wipes Terrain + the voxel ground; zones paint after
 	buildGround(world)
 	buildTitle(world)
 
@@ -763,6 +766,12 @@ function WorldBuilder.build()
 	if moved > 0 then
 		print(("[WorldBuilder] z-fighting: nudged %d parts"):format(moved))
 	end
+
+	-- The voxel ground last (after ZFight: its tiles only touch edge to
+	-- edge, and thousands of coplanar tops would make ZFight's per-plane
+	-- pair test slow). Lives in workspace.World.Ground.
+	local groundParts = WorldKit.flushGround()
+	print(("[WorldBuilder] voxel ground: %d parts"):format(groundParts))
 end
 
 WorldBuilder.build()

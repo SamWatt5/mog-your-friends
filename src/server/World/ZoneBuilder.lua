@@ -21,6 +21,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Format = require(ReplicatedStorage.Shared.Format)
+local Voxel = require(ReplicatedStorage.Shared.Voxel)
 local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
 local ZoneConfig = require(ReplicatedStorage.Shared.Config.ZoneConfig)
 
@@ -28,7 +29,7 @@ local WorldKit = require(script.Parent.WorldKit)
 local ZoneService = require(script.Parent.ZoneService)
 local ModelLoader = require(script.Parent.ModelLoader)
 
-local part, decor, disc = WorldKit.part, WorldKit.decor, WorldKit.disc
+local part, decor = WorldKit.part, WorldKit.decor
 local label, billboard, spin = WorldKit.label, WorldKit.billboard, WorldKit.spin
 
 local ZoneBuilder = {}
@@ -106,6 +107,126 @@ local function ambience(parent: Instance, center: Vector3, size: Vector3, color:
 end
 ZoneBuilder.ambience = ambience
 
+-- Voxel helpers -----------------------------------------------------------------
+-- Every solid shape in the zones is voxel art built with Shared.Voxel: fill
+-- a grid, then build() greedy-merges it into a few boxes.
+
+local NEON = Enum.Material.Neon
+local GLASS = Enum.Material.Glass
+
+local function pal(color: Color3, material: Enum.Material?, extra: { [string]: any }?): Voxel.PaletteEntry
+	local e: { [string]: any } = { color = color, material = material }
+	if extra then
+		for k, v in extra do
+			e[k] = v
+		end
+	end
+	if material == NEON and e.jitter == nil then
+		e.jitter = 0
+	end
+	return e :: any
+end
+
+export type VoxOptions = {
+	into: Model?, -- build straight into this model (parts become its children)
+	collide: boolean?,
+	shadow: boolean?,
+	centered: boolean?,
+	seed: number?,
+}
+
+-- Builds `g` and tidies the parts: nothing needs Touched, neon never casts
+-- a shadow. Returns the model and its parts.
+local function vox(g, parent: Instance, name: string, origin: CFrame, unit: number, palette, opts: VoxOptions?): (Model, { BasePart })
+	local o = opts or {}
+	local model, parts = g:build({
+		parent = if o.into then nil else parent,
+		model = o.into,
+		name = name,
+		unit = unit,
+		origin = origin,
+		palette = palette,
+		collide = o.collide,
+		castShadow = o.shadow,
+		centered = o.centered,
+		seed = o.seed,
+	})
+	for _, p in parts do
+		p.CanTouch = false
+		if p.Material == NEON then
+			p.CastShadow = false
+		end
+	end
+	return model, parts
+end
+
+-- Flat annulus (rIn exclusive, rOut inclusive) of vertical columns.
+local function ring(g, cx: number, cz: number, y0: number, y1: number, rIn: number, rOut: number, key: string?)
+	for x = math.floor(cx - rOut), math.ceil(cx + rOut) do
+		for z = math.floor(cz - rOut), math.ceil(cz + rOut) do
+			local d2 = (x - cx) ^ 2 + (z - cz) ^ 2
+			if d2 <= rOut * rOut and d2 > rIn * rIn then
+				g:box(x, y0, z, x, y1, z, key)
+			end
+		end
+	end
+end
+
+-- Disc in the YZ plane (an axle-aligned wheel/plate) from x0 to x1.
+local function diskX(g, x0: number, x1: number, cy: number, cz: number, r: number, key: string?)
+	for y = math.floor(cy - r), math.ceil(cy + r) do
+		for z = math.floor(cz - r), math.ceil(cz + r) do
+			if (y - cy) ^ 2 + (z - cz) ^ 2 <= r * r then
+				g:box(x0, y, z, x1, y, z, key)
+			end
+		end
+	end
+end
+
+-- Disc in the XY plane (a face-on slice) from z0 to z1.
+local function diskZ(g, cx: number, cy: number, z0: number, z1: number, r: number, key: string?)
+	for x = math.floor(cx - r), math.ceil(cx + r) do
+		for y = math.floor(cy - r), math.ceil(cy + r) do
+			if (x - cx) ^ 2 + (y - cy) ^ 2 <= r * r then
+				g:box(x, y, z0, x, y, z1, key)
+			end
+		end
+	end
+end
+
+-- Squash freshly built ground paint to `thickness` with its top at `topY`.
+local function flatten(parts: { BasePart }, topY: number, thickness: number)
+	for _, p in parts do
+		p.Size = Vector3.new(p.Size.X, thickness, p.Size.Z)
+		p.Position = Vector3.new(p.Position.X, topY - thickness / 2, p.Position.Z)
+	end
+end
+
+-- Invisible anchor part for lights, emitters, billboards and prompts.
+local function anchorPart(parent: Instance, name: string, cframe: CFrame, size: Vector3): BasePart
+	return decor({
+		Name = name,
+		Size = size,
+		CFrame = cframe,
+		Transparency = 1,
+		CanQuery = false,
+		Parent = parent,
+	})
+end
+
+-- Chunky square sign post: flared foot, shaft, cap. `bottom` is on the floor.
+local function signPost(parent: Instance, bottom: Vector3, height: number, color: Color3)
+	local g = Voxel.grid()
+	local top = math.max(2, math.floor(height / 0.5) - 1)
+	g:box(-2, 0, -2, 1, 0, 1, "foot")
+	g:box(-1, 1, -1, 0, top - 1, 0, "post")
+	g:box(-2, top, -2, 1, top, 1, "foot")
+	return vox(g, parent, "SignPost", CFrame.new(bottom), 0.5, {
+		post = pal(color),
+		foot = pal(Voxel.shade(color, 0.22)),
+	})
+end
+
 -- Stations ----------------------------------------------------------------------
 
 -- Five stations in an arc across the north half around `center` (whose Y
@@ -128,26 +249,28 @@ function ZoneBuilder.stations(parent: Instance, zone: ZoneConfig.ZoneDef, center
 		local model = Instance.new("Model")
 		model.Name = "Station_" .. taskId
 
+		-- Stepped voxel plinth: a dark skirt, the neon "walk up here" ring
+		-- and a stone top at floorY + 1.4 (cells are 1 stud, the grid starts
+		-- at floorY - 2.6 so the skirt reaches down into the ground).
+		local g = Voxel.grid()
+		g:cylinder(0, 0, 0, 1, 9.6, "skirt")
+		g:cylinder(0, 0, 2, 2, 9.6, "glow")
+		g:cylinder(0, 0, 3, 3, 8, "stone")
+		vox(g, model, "Plinth", CFrame.new(position.X - 0.5, floorY - 2.6, position.Z - 0.5), 1, {
+			skirt = pal(Voxel.shade(zone.stone, 0.2), nil, { name = "Plinth" }),
+			stone = pal(zone.stone, nil, { name = "Plinth" }),
+			glow = pal(if zone.id == ZoneConfig.HUB then color else zone.accent, NEON, { name = "Glow" }),
+		}, { into = model, seed = index })
+		-- "Base" is what ModelLoader seats the station prop on (top =
+		-- Position.Y + Size.X / 2): an invisible cube flush with the plinth.
 		part({
 			Name = "Base",
-			ClassName = "Part",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(1.4, 16, 16),
-			CFrame = CFrame.new(position + Vector3.new(0, 0.7, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = zone.stone,
-			Material = zone.stoneMaterial,
-			Parent = model,
-		})
-		part({
-			Name = "Glow",
-			ClassName = "Part",
-			Shape = Enum.PartType.Cylinder,
-			-- Wide neon ring around the plinth: the "walk up here" marker.
-			Size = Vector3.new(1.2, 19.5, 19.5),
-			CFrame = CFrame.new(position + Vector3.new(0, 0.55, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = if zone.id == ZoneConfig.HUB then color else zone.accent,
-			Material = Enum.Material.Neon,
-			CastShadow = false,
+			Size = Vector3.new(1.4, 1.4, 1.4),
+			CFrame = CFrame.new(position + Vector3.new(0, 0.7, 0)),
+			Transparency = 1,
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
 			Parent = model,
 		})
 		local pedestal = part({
@@ -155,7 +278,7 @@ function ZoneBuilder.stations(parent: Instance, zone: ZoneConfig.ZoneDef, center
 			Size = Vector3.new(5, 4, 5),
 			CFrame = facing.Rotation + position + Vector3.new(0, 3.4, 0),
 			Color = zone.stone,
-			Material = zone.stoneMaterial,
+			Material = Enum.Material.SmoothPlastic,
 			Parent = model,
 		})
 		local gem = decor({
@@ -211,28 +334,32 @@ function ZoneBuilder.pad(parent: Instance, name: string, position: Vector3, targ
 	local here = home or (ZoneConfig.get(ZoneConfig.HUB) :: ZoneConfig.ZoneDef)
 	local model = Instance.new("Model")
 	model.Name = name
-	disc("Base", position, 5.5, 1, position.Y + 0.6, {
-		Color = here.stone,
-		Material = here.stoneMaterial,
-		Parent = model,
-	})
-	disc("Glow", position, 6.2, 0.8, position.Y + 0.45, {
-		Color = color,
-		Material = Enum.Material.Neon,
-		CastShadow = false,
-		Parent = model,
-	})
-	local ring = decor({
-		Name = "Ring",
-		ClassName = "Part",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.4, 9, 9),
-		CFrame = CFrame.new(position + Vector3.new(0, 4, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = color,
-		Material = Enum.Material.ForceField,
-		Parent = model,
-	})
-	spin(ring, 0.8, 0.6)
+
+	-- Voxel pad: dark skirt, stone ring with a neon rim, glowing centre.
+	-- Top at position.Y + 0.6.
+	local g = Voxel.grid()
+	g:cylinder(0, 0, 0, 0, 6.6, "skirt")
+	g:cylinder(0, 0, 1, 1, 5, "stone")
+	ring(g, 0, 0, 1, 1, 5, 6.6, "glow")
+	g:cylinder(0, 0, 1, 1, 2.2, "core")
+	vox(g, model, "PadBase", CFrame.new(position.X - 0.5, position.Y - 1.4, position.Z - 0.5), 1, {
+		skirt = pal(Voxel.shade(here.stone, 0.22), nil, { name = "Base" }),
+		stone = pal(here.stone, nil, { name = "Base" }),
+		glow = pal(color, NEON, { name = "Glow" }),
+		core = pal(color, NEON, { name = "Glow", transparency = 0.2 }),
+	}, { into = model })
+	-- Four floating neon blocks orbit-mark the pad.
+	for k = 0, 3 do
+		local cube = decor({
+			Name = "Ring",
+			Size = Vector3.new(1.2, 1.2, 1.2),
+			CFrame = CFrame.new(polar(position, 5.6, 45 + k * 90, position.Y + 4.5)),
+			Color = color,
+			Material = Enum.Material.Neon,
+			Parent = model,
+		})
+		spin(cube, 0.8 + k * 0.1, 0.6)
+	end
 	local core = part({
 		Name = "PadCore",
 		Size = Vector3.new(4, 5, 4),
@@ -273,65 +400,64 @@ end
 function ZoneBuilder.gate(parent: Instance, zone: ZoneConfig.ZoneDef, cframe: CFrame)
 	local model = Instance.new("Model")
 	model.Name = "Gate_" .. zone.id
-	-- Pillars and lintel are dressed in the destination's material (brick
-	-- for the gym, pink marble for the spa, slate for the summit).
+	-- Pillars and lintel are dressed in the destination's colours (brick
+	-- red for the gym, pink marble for the spa, slate for the summit).
 	local stone = zone.gateColor
 	local hub = ZoneConfig.get(ZoneConfig.HUB) :: ZoneConfig.ZoneDef
 
-	part({
-		Name = "Platform",
-		Size = Vector3.new(30, 1, 14),
-		CFrame = cframe * CFrame.new(0, -0.5, 1),
-		Color = hub.stone,
-		Material = hub.stoneMaterial,
-		Parent = model,
-	})
-	for _, side in { -1, 1 } do
-		part({
-			Name = "Pillar",
-			Size = Vector3.new(4, 28, 4),
-			CFrame = cframe * CFrame.new(side * 11, 14, 0),
-			Color = stone,
-			Material = zone.gateMaterial,
-			Parent = model,
-		})
-		for _, y in { 3, 25 } do
-			decor({
-				Name = "PillarGlow",
-				Size = Vector3.new(4.4, 1, 4.4),
-				CFrame = cframe * CFrame.new(side * 11, y, 0),
-				Color = zone.accent,
-				Material = Enum.Material.Neon,
-				Parent = model,
-			})
+	-- Platform (30 x 14, top on the floor) with a darker outline.
+	local pg = Voxel.grid()
+	pg:box(0, 0, 0, 29, 0, 13, "edge")
+	pg:box(1, 0, 1, 28, 0, 12, "floor")
+	vox(pg, model, "Platform", cframe * CFrame.new(-15, -1, -6), 1, {
+		floor = pal(hub.stone, nil, { name = "Platform" }),
+		edge = pal(Voxel.shade(hub.stone, 0.15), nil, { name = "Platform" }),
+	}, { into = model })
+
+	-- Pillars: banded blocks, a wide foot, neon collars, a capital and
+	-- crenellations over the lintel. Cells: x 0..29 = local -15..15,
+	-- z 0..3 = local -2..2.
+	local g = Voxel.grid()
+	for _, x0 in { 2, 24 } do
+		g:box(x0, 0, 0, x0 + 3, 27, 3, "stone")
+		for y = 5, 23, 4 do
+			g:box(x0, y, 0, x0 + 3, y, 3, "band")
 		end
+		g:box(x0 - 1, 0, -1, x0 + 4, 1, 4, "dark") -- foot
+		g:box(x0 - 1, 26, -1, x0 + 4, 26, 4, "dark") -- capital
+		for _, y in { 3, 25 } do
+			g:box(x0 - 1, y, -1, x0 + 4, y, 4, "glow")
+		end
+	end
+	g:box(0, 27, -1, 29, 27, 4, "glow") -- underside of the lintel
+	for x = 0, 27, 3 do
+		g:box(x, 33, 0, x + 1, 33, 3, "dark") -- crenels on top
+	end
+	vox(g, model, "Pillars", cframe * CFrame.new(-15, 0, -2), 1, {
+		stone = pal(stone, nil, { name = "Pillar" }),
+		band = pal(Voxel.shade(stone, 0.14), nil, { name = "Pillar" }),
+		dark = pal(Voxel.shade(stone, 0.3), nil, { name = "Pillar" }),
+		glow = pal(zone.accent, NEON, { name = "PillarGlow" }),
+	}, { into = model })
+	for _, side in { -1, 1 } do
 		local orb = decor({
 			Name = "Orb",
-			ClassName = "Part",
-			Shape = Enum.PartType.Ball,
 			Size = Vector3.new(3, 3, 3),
-			CFrame = cframe * CFrame.new(side * 11, 35.5, 0),
+			CFrame = cframe * CFrame.new(side * 11, 36, 0),
 			Color = zone.accent2,
 			Material = Enum.Material.Neon,
 			Parent = model,
 		})
-		spin(orb, 0, 0.7)
+		spin(orb, 0.8, 0.7)
 		WorldKit.light(orb, zone.accent2, 18, 1.5)
 	end
+	-- The lintel stays one block (its faces carry the zone name).
 	local lintel = part({
 		Name = "Lintel",
 		Size = Vector3.new(30, 5, 5),
 		CFrame = cframe * CFrame.new(0, 30.5, 0),
 		Color = stone,
-		Material = zone.gateMaterial,
-		Parent = model,
-	})
-	decor({
-		Name = "LintelGlow",
-		Size = Vector3.new(30.4, 1, 5.4),
-		CFrame = cframe * CFrame.new(0, 27.6, 0),
-		Color = zone.accent,
-		Material = Enum.Material.Neon,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
 	-- Zone name on the lintel (Front = the plaza-facing side).
@@ -426,55 +552,48 @@ end
 
 -- Zone themes -------------------------------------------------------------------
 
+local M = Enum.Material
+
 local function giantDumbbell(parent: Instance, cframe: CFrame, color: Color3)
-	local model = Instance.new("Model")
-	model.Name = "GiantDumbbell"
-	part({
-		Name = "Bar",
-		ClassName = "Part",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(18, 1.6, 1.6),
-		CFrame = cframe * CFrame.new(0, 4.5, 0),
-		Color = Color3.fromRGB(200, 205, 215),
-		Material = Enum.Material.Metal,
-		Parent = model,
-	})
-	for _, side in { -1, 1 } do
-		for i, x in { 6.5, 8.3 } do
-			part({
-				Name = "Plate",
-				ClassName = "Part",
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(1.6, 9 - i * 1.2, 9 - i * 1.2),
-				CFrame = cframe * CFrame.new(side * x, 4.5, 0),
-				Color = if i == 1 then Color3.fromRGB(25, 25, 30) else color,
-				Material = if i == 1 then Enum.Material.SmoothPlastic else Enum.Material.Neon,
-				Parent = model,
-			})
-		end
+	-- Along the cframe's X; 0.8-stud cells centred on the bar at y 4.5.
+	local g = Voxel.grid()
+	g:box(-11, -1, -1, 10, 0, 0, "bar")
+	for _, s in { { 7, 8, 9, 10 }, { -9, -8, -11, -10 } } do
+		diskX(g, s[1], s[2], -0.5, -0.5, 4.75, "plate")
+		diskX(g, s[3], s[4], -0.5, -0.5, 4.1, "glow")
 	end
-	model.Parent = parent
+	vox(g, parent, "GiantDumbbell", cframe * CFrame.new(0, 4.5, 0), 0.8, {
+		bar = pal(Color3.fromRGB(200, 205, 215)),
+		plate = pal(Color3.fromRGB(32, 32, 38)),
+		glow = pal(color, NEON),
+	})
 end
 
 local function proteinShaker(parent: Instance, base: Vector3, zone)
 	local model = Instance.new("Model")
 	model.Name = "ProteinShaker"
-	local function cyl(name, radius, height, bottom, props)
-		props.Name = name
-		props.ClassName = "Part"
-		props.Shape = Enum.PartType.Cylinder
-		props.Size = Vector3.new(height, radius * 2, radius * 2)
-		props.CFrame = CFrame.new(base + Vector3.new(0, bottom + height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90))
-		props.Parent = model
-		return part(props)
+	local g = Voxel.grid()
+	g:cylinder(0, 0, 0, 0, 12, "glow")
+	g:cylinder(0, 0, 1, 1, 11, "plinth")
+	g:cylinder(0, 0, 2, 23, 7, "bottle")
+	g:cylinder(0, 0, 2, 14, 6, "shake")
+	g:cylinder(0, 0, 15, 23, 6, nil)
+	g:cylinder(0, 0, 24, 27, 7.5, "lid")
+	g:cylinder(0, 0, 28, 31, 2, "lid")
+	g:cylinder(0, 0, 32, 32, 2.4, "glow")
+	-- Strawberry bits floating in the shake.
+	for _, b in { { 3, 6, 2 }, { -4, 9, -1 }, { 1, 12, -4 }, { -2, 4, 4 } } do
+		g:set(b[1], b[2], b[3], "berry")
 	end
-	cyl("Plinth", 11, 2, 0, { Color = Color3.fromRGB(30, 34, 40), Material = Enum.Material.DiamondPlate })
-	cyl("PlinthGlow", 11.6, 1.2, 0.2, { Color = zone.accent, Material = Enum.Material.Neon })
-	cyl("Bottle", 7, 22, 2, { Color = Color3.fromRGB(230, 240, 255), Material = Enum.Material.Glass, Transparency = 0.45 })
-	local shake = cyl("Shake", 6.3, 13, 2.4, { Color = Color3.fromRGB(255, 150, 200), Material = Enum.Material.SmoothPlastic, CanCollide = false })
-	cyl("Lid", 7.5, 4, 24, { Color = Color3.fromRGB(255, 77, 180), Material = Enum.Material.SmoothPlastic })
-	cyl("Spout", 2, 3.5, 28, { Color = Color3.fromRGB(255, 77, 180), Material = Enum.Material.SmoothPlastic })
-	cyl("Cap", 2.4, 1, 31.2, { Color = zone.accent, Material = Enum.Material.Neon })
+	vox(g, model, "ShakerVoxels", CFrame.new(base.X - 0.5, base.Y, base.Z - 0.5), 1, {
+		plinth = pal(Color3.fromRGB(34, 38, 46)),
+		glow = pal(zone.accent, NEON),
+		bottle = pal(Color3.fromRGB(220, 236, 255), nil, { transparency = 0.45, reflectance = 0.1, jitter = 0 }),
+		shake = pal(Color3.fromRGB(255, 150, 200)),
+		berry = pal(Color3.fromRGB(230, 50, 90)),
+		lid = pal(Color3.fromRGB(255, 77, 180)),
+	}, { into = model })
+	local shake = anchorPart(model, "Shake", CFrame.new(base + Vector3.new(0, 8.9, 0)), Vector3.new(1, 1, 1))
 	WorldKit.light(shake, Color3.fromRGB(255, 150, 200), 22, 2)
 	local gui = billboard(shake, UDim2.fromScale(26, 7), Vector3.new(0, 26, 0), 250)
 	label(gui, "🥤 PROTEIN", UDim2.fromScale(1, 0.62), UDim2.new(), zone.accent)
@@ -482,79 +601,142 @@ local function proteinShaker(parent: Instance, base: Vector3, zone)
 	model.Parent = parent
 end
 
-local M = Enum.Material
-
--- A plain box building whose facade sits at `front` (ground level, centre
--- of the facade, LookVector pointing out at the street). Returns the model.
-local function building(parent: Instance, name: string, front: CFrame, width: number, height: number, depth: number, color: Color3, material: Enum.Material, trim: Color3): Model
-	local model = Instance.new("Model")
-	model.Name = name
-	part({ Name = "Block", Size = Vector3.new(width, height, depth), CFrame = front * CFrame.new(0, height / 2, depth / 2), Color = color, Material = material, Parent = model })
-	part({ Name = "Parapet", Size = Vector3.new(width + 1, 1.6, depth + 1), CFrame = front * CFrame.new(0, height + 0.8, depth / 2), Color = trim, Material = Enum.Material.Concrete, Parent = model })
-	model.Parent = parent
-	return model
+-- Voxel building whose facade sits at `front` (ground level, centre of the
+-- facade, LookVector pointing out at the street). Solid block with mortar
+-- bands, corner pilasters, a roof slab + parapet and recessed openings.
+-- `palette` needs wall / band / trim plus every opening key; `extra(g, w, h, d)`
+-- adds more cells (facade x 0..w-1, y up, z 0 = facade, -1 = in front).
+type Opening = { x: number, y: number, w: number, h: number, key: string, sill: boolean?, stripes: string? }
+local function building(parent: Instance, name: string, front: CFrame, w: number, h: number, d: number, palette, openings: { Opening }, extra: ((any, number, number, number) -> ())?, seed: number?): Model
+	local g = Voxel.grid()
+	g:box(0, 0, 0, w - 1, h - 1, d - 1, "wall")
+	for y = 3, h - 3, 4 do
+		g:box(0, y, 0, w - 1, y, d - 1, "band")
+	end
+	g:box(0, 0, -1, 1, h - 1, -1, "trim")
+	g:box(w - 2, 0, -1, w - 1, h - 1, -1, "trim")
+	g:box(0, 0, -1, w - 1, 0, -1, "trim") -- curb skirt
+	g:box(-1, h, -1, w, h, d, "trim") -- roof slab
+	g:box(-1, h + 1, -1, w, h + 1, -1, "trim") -- parapet
+	g:box(-1, h + 1, d, w, h + 1, d, "trim")
+	g:box(-1, h + 1, 0, -1, h + 1, d - 1, "trim")
+	g:box(w, h + 1, 0, w, h + 1, d - 1, "trim")
+	for _, o in openings do
+		local x0 = math.floor(w / 2 + o.x - o.w / 2 + 0.5)
+		local x1 = x0 + o.w - 1
+		local y0, y1 = o.y, o.y + o.h - 1
+		g:box(x0, y0, -1, x1, y1, 0, nil)
+		g:box(x0, y0, 1, x1, y1, 1, o.key)
+		if o.stripes then
+			for y = y0 + 1, y1, 2 do
+				g:box(x0, y, 1, x1, y, 1, o.stripes)
+			end
+		end
+		if o.sill then
+			g:box(x0 - 1, y0 - 1, -1, x1 + 1, y0 - 1, -1, "trim")
+		end
+	end
+	if extra then
+		extra(g, w, h, d)
+	end
+	return (vox(g, parent, name, front * CFrame.new(-w / 2, 0, 0), 1, palette, { seed = seed }))
 end
 
 local GRAFFITI: WorldKit.SignStyle = {
 	board = Color3.fromRGB(128, 64, 52),
-	material = Enum.Material.Brick,
+	material = Enum.Material.SmoothPlastic,
 	font = Enum.Font.PermanentMarker,
 	frame = false,
 	stroke = Color3.fromRGB(0, 0, 0),
 	subColor = Color3.fromRGB(255, 240, 220),
 }
 
--- Chain-link fence along an arc (posts + see-through mesh panels).
+local BRICK_PALETTE = function(wall: Color3, trim: Color3, glow: Color3)
+	return {
+		wall = pal(wall),
+		band = pal(Voxel.shade(wall, 0.16)),
+		trim = pal(trim),
+		window = pal(Color3.fromRGB(44, 48, 56), GLASS, { reflectance = 0.25 }),
+		windowLit = pal(Color3.fromRGB(255, 176, 96), NEON),
+		door = pal(Color3.fromRGB(122, 126, 132)),
+		doorDark = pal(Color3.fromRGB(92, 96, 102)),
+		glow = pal(glow, NEON),
+		shopGlow = pal(Color3.fromRGB(255, 222, 160), NEON),
+		glass = pal(Color3.fromRGB(40, 44, 52), GLASS, { reflectance = 0.3 }),
+		stripeA = pal(glow),
+		stripeB = pal(Color3.fromRGB(250, 246, 236)),
+		metal = pal(Color3.fromRGB(170, 170, 168)),
+		metalDark = pal(Color3.fromRGB(70, 72, 78)),
+		wood = pal(Color3.fromRGB(120, 84, 60)),
+		woodDark = pal(Color3.fromRGB(84, 58, 42)),
+	}
+end
+
+-- Chain-link fence along an arc: chunky voxel posts and rails per segment
+-- with a see-through chain-link panel between them.
 local CHAIN_LINK = "rbxassetid://168093286" -- Creator Store "Chain Link Fence Texture" (decal 168093288)
+local FENCE_PALETTE = {
+	post = pal(Color3.fromRGB(150, 152, 158)),
+	cap = pal(Color3.fromRGB(110, 112, 118)),
+}
 local function fenceArc(parent: Instance, c: Vector3, radius: number, fromAngle: number, toAngle: number)
 	local model = Instance.new("Model")
 	model.Name = "ChainLinkFence"
 	local step = math.deg(16 / radius)
 	local count = math.max(1, math.floor((toAngle - fromAngle) / step + 0.5))
 	step = (toAngle - fromAngle) / count
-	for i = 0, count do
+	for i = 0, count - 1 do
 		local a = fromAngle + i * step
 		local p = polar(c, radius, a, c.Y)
-		part({ Name = "Post", ClassName = "Part", Shape = Enum.PartType.Cylinder, Size = Vector3.new(10, 0.6, 0.6), CFrame = CFrame.new(p + Vector3.new(0, 5, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(150, 152, 158), Material = Enum.Material.Metal, CastShadow = false, Parent = model })
-		if i < count then
-			local q = polar(c, radius, a + step, c.Y)
-			local mid = (p + q) / 2 + Vector3.new(0, 5, 0)
-			local panel = part({
-				Name = "Mesh",
-				Size = Vector3.new((q - p).Magnitude, 9.4, 0.1),
-				CFrame = CFrame.lookAt(mid, mid + (q - p)) * CFrame.Angles(0, math.rad(90), 0),
-				Transparency = 1,
-				CanTouch = false,
-				CastShadow = false,
-				Parent = model,
-			})
-			for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
-				local tex = Instance.new("Texture")
-				tex.Texture = CHAIN_LINK
-				tex.Face = face
-				tex.StudsPerTileU = 6
-				tex.StudsPerTileV = 6
-				tex.Color3 = Color3.fromRGB(190, 192, 200)
-				tex.Parent = panel
-			end
-			decor({ Name = "Rail", Size = Vector3.new(0.3, 0.3, (q - p).Magnitude), CFrame = CFrame.lookAt(mid + Vector3.new(0, 4.7, 0), mid + Vector3.new(0, 4.7, 0) + (q - p)), Color = Color3.fromRGB(150, 152, 158), Material = Enum.Material.Metal, Parent = model })
+		local q = polar(c, radius, a + step, c.Y)
+		local len = (q - p).Magnitude
+		-- Segment frame: X runs from p to q.
+		local seg = CFrame.lookAt(p, q) * CFrame.Angles(0, math.rad(90), 0)
+		local cells = math.floor(len / 0.5 + 0.5)
+		local g = Voxel.grid()
+		g:box(-1, 0, -1, 0, 19, 0, "post")
+		g:box(-1, 20, -1, 0, 20, 0, "cap")
+		if i == count - 1 then
+			g:box(cells - 1, 0, -1, cells, 19, 0, "post")
+			g:box(cells - 1, 20, -1, cells, 20, 0, "cap")
+		end
+		g:box(1, 18, -1, cells - 2, 18, -1, "post") -- top rail
+		g:box(1, 1, -1, cells - 2, 1, -1, "post") -- bottom rail
+		vox(g, model, "FenceSegment", seg, 0.5, FENCE_PALETTE, { into = model, shadow = false })
+		local mid = (p + q) / 2 + Vector3.new(0, 5, 0)
+		local panel = part({
+			Name = "Mesh",
+			Size = Vector3.new(len, 8.4, 0.1),
+			CFrame = CFrame.lookAt(mid, mid + (q - p)) * CFrame.Angles(0, math.rad(90), 0),
+			Transparency = 1,
+			CanTouch = false,
+			CastShadow = false,
+			Parent = model,
+		})
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+			local tex = Instance.new("Texture")
+			tex.Texture = CHAIN_LINK
+			tex.Face = face
+			tex.StudsPerTileU = 6
+			tex.StudsPerTileV = 6
+			tex.Color3 = Color3.fromRGB(190, 192, 200)
+			tex.Parent = panel
 		end
 	end
 	model.Parent = parent
 end
 
 local function fireBarrel(parent: Instance, position: Vector3)
-	local barrel = part({
-		Name = "FireBarrel",
-		ClassName = "Part",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(3.6, 2.8, 2.8),
-		CFrame = CFrame.new(position + Vector3.new(0, 1.8, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(112, 66, 46),
-		Material = Enum.Material.CorrodedMetal,
-		Parent = parent,
+	local g = Voxel.grid()
+	g:cylinder(0, 0, 0, 6, 2.6, "barrel")
+	ring(g, 0, 0, 1, 1, 1.6, 2.6, "rust")
+	g:cylinder(0, 0, 6, 6, 1.6, "coal")
+	local barrel = vox(g, parent, "FireBarrel", CFrame.new(position.X - 0.25, position.Y, position.Z - 0.25), 0.5, {
+		barrel = pal(Color3.fromRGB(112, 66, 46)),
+		rust = pal(Color3.fromRGB(76, 44, 32)),
+		coal = pal(Color3.fromRGB(255, 120, 40), NEON),
 	})
-	local flame = decor({ Name = "Flame", Size = Vector3.new(2, 0.4, 2), CFrame = CFrame.new(position + Vector3.new(0, 3.8, 0)), Transparency = 1, CanQuery = false, Parent = parent })
+	local flame = decor({ Name = "Flame", Size = Vector3.new(2, 0.4, 2), CFrame = CFrame.new(position + Vector3.new(0, 3.8, 0)), Transparency = 1, CanQuery = false, Parent = barrel })
 	emitter(flame, {
 		Texture = "rbxasset://textures/particles/fire_main.dds",
 		Color = ColorSequence.new(Color3.fromRGB(255, 200, 90), Color3.fromRGB(255, 70, 30)),
@@ -572,13 +754,50 @@ local function fireBarrel(parent: Instance, position: Vector3)
 end
 
 local function dumpster(parent: Instance, cframe: CFrame)
-	part({ Name = "Dumpster", Size = Vector3.new(10, 5, 5), CFrame = cframe * CFrame.new(0, 2.5, 0), Color = Color3.fromRGB(46, 92, 64), Material = Enum.Material.Metal, Parent = parent })
-	decor({ Name = "DumpsterLid", Size = Vector3.new(10.4, 0.5, 5.6), CFrame = cframe * CFrame.new(0, 5.3, 0.2) * CFrame.Angles(math.rad(-6), 0, 0), Color = Color3.fromRGB(34, 64, 46), Material = Enum.Material.Metal, Parent = parent })
+	-- 0.5-stud cells, 10 x 5.5 x 5 studs, centred on the cframe.
+	local g = Voxel.grid()
+	g:box(0, 1, 0, 19, 9, 9, "body")
+	g:box(0, 4, -1, 19, 4, -1, "body") -- side rib
+	g:box(-1, 10, -1, 20, 10, 10, "lid")
+	g:box(-1, 11, 4, 20, 11, 10, "lid") -- half-open back flap
+	for _, x in { 1, 17 } do
+		for _, z in { 1, 7 } do
+			g:box(x, 0, z, x + 1, 0, z + 1, "wheel")
+		end
+	end
+	vox(g, parent, "Dumpster", cframe * CFrame.new(-5, 0, -2.5), 0.5, {
+		body = pal(Color3.fromRGB(46, 92, 64)),
+		lid = pal(Color3.fromRGB(34, 64, 46)),
+		wheel = pal(Color3.fromRGB(30, 30, 34)),
+	})
 end
 
 local function steamVent(parent: Instance, position: Vector3)
-	local grate = decor({ Name = "SteamVent", Size = Vector3.new(5, 0.4, 5), CFrame = CFrame.new(position + Vector3.new(0, 0.15, 0)), Color = Color3.fromRGB(70, 70, 76), Material = Enum.Material.DiamondPlate, Parent = parent })
+	local g = Voxel.grid()
+	g:box(0, 0, 0, 9, 0, 9, "frame")
+	g:box(1, 0, 1, 8, 0, 8, "slot")
+	g:box(4, 0, 1, 5, 0, 8, "frame")
+	local model = vox(g, parent, "SteamVent", CFrame.new(position.X - 2.5, position.Y - 0.3, position.Z - 2.5), 0.5, {
+		frame = pal(Color3.fromRGB(90, 90, 96)),
+		slot = pal(Color3.fromRGB(28, 28, 32)),
+	}, { collide = false, shadow = false })
+	local grate = anchorPart(model, "Steam", CFrame.new(position + Vector3.new(0, 0.15, 0)), Vector3.new(5, 0.4, 5))
 	WorldKit.steam(grate, 7, Color3.fromRGB(235, 230, 225))
+end
+
+local function voxelLamp(parent: Instance, position: Vector3, color: Color3)
+	local g = Voxel.grid()
+	g:box(-1, 0, -1, 1, 0, 1, "pole")
+	g:box(0, 1, 0, 0, 21, 0, "pole")
+	g:box(-1, 22, -1, 1, 22, 1, "pole")
+	g:box(-1, 23, -1, 1, 23, 1, "bulb")
+	g:box(-2, 24, -2, 2, 24, 2, "pole")
+	local model = vox(g, parent, "StreetLampVoxel", CFrame.new(position.X - 0.5, position.Y, position.Z - 0.5), 1, {
+		pole = pal(Color3.fromRGB(40, 40, 50)),
+		bulb = pal(color, NEON),
+	})
+	local bulb = anchorPart(model, "LampBulb", CFrame.new(position + Vector3.new(0, 23.5, 0)), Vector3.new(1, 1, 1))
+	WorldKit.light(bulb, color, 30, 2)
 end
 
 -- Gym District: a gritty street at sunset in front of the IRON TEMPLE.
@@ -592,69 +811,103 @@ local function buildGym(folder: Folder, zone)
 
 	-- Zebra crossing where you arrive from the plaza.
 	for i = -3, 3 do
-		decor({ Name = "Crossing", Size = Vector3.new(2.6, 0.2, 12), CFrame = CFrame.new(c + Vector3.new(i * 6, 0.08, 100)), Color = Color3.fromRGB(235, 232, 220), Material = Enum.Material.SmoothPlastic, Parent = folder })
+		decor({ Name = "Crossing", Size = Vector3.new(3, 0.2, 12), CFrame = CFrame.new(c + Vector3.new(i * 6, 0.08, 100)), Color = Color3.fromRGB(235, 232, 220), Material = Enum.Material.SmoothPlastic, Parent = folder })
 	end
-	-- Painted ring around the protein shaker.
-	disc("ShakerPaintOuter", c, 17, 0.2, c.Y + 0.08, { Color = Color3.fromRGB(255, 200, 40), Material = Enum.Material.SmoothPlastic, CastShadow = false, CanCollide = false, Parent = folder })
-	disc("ShakerPaintInner", c, 15.8, 0.2, c.Y + 0.1, { Color = Color3.fromRGB(62, 62, 68), Material = Enum.Material.Asphalt, CastShadow = false, CanCollide = false, Parent = folder })
+	-- Painted stepped ring around the protein shaker.
+	local paint = Voxel.grid()
+	ring(paint, 0, 0, 0, 0, 7.6, 8.6, "paint")
+	local _, paintParts = vox(paint, folder, "ShakerPaint", CFrame.new(c.X - 1, c.Y, c.Z - 1), 2, {
+		paint = pal(Color3.fromRGB(255, 200, 40), nil, { jitter = 0 }),
+	}, { collide = false, shadow = false })
+	flatten(paintParts, c.Y + 0.15, 0.2)
 
 	proteinShaker(folder, c, zone)
 
+	local brickPal = BRICK_PALETTE(Color3.fromRGB(150, 74, 58), Color3.fromRGB(120, 116, 112), zone.accent2)
+
 	-- IRON TEMPLE: the brick gym building behind the stations.
 	local templeFront = CFrame.lookAt(c + Vector3.new(0, 0, -92), c)
-	local temple = building(folder, "IronTemple", templeFront, 110, 34, 34, Color3.fromRGB(150, 74, 58), Enum.Material.Brick, Color3.fromRGB(120, 116, 112))
-	part({ Name = "RollerDoor", Size = Vector3.new(24, 18, 0.6), CFrame = templeFront * CFrame.new(0, 9, -0.3), Color = Color3.fromRGB(122, 126, 132), Material = Enum.Material.CorrodedMetal, Parent = temple })
-	decor({ Name = "DoorGlow", Size = Vector3.new(26, 0.8, 0.8), CFrame = templeFront * CFrame.new(0, 18.8, -0.6), Color = zone.accent2, Material = Enum.Material.Neon, Parent = temple })
+	local openings: { Opening } = {
+		{ x = 0, y = 0, w = 24, h = 18, key = "door", stripes = "doorDark" },
+	}
 	for _, x in { -44, -30, 30, 44 } do
-		for row, y in { 9, 24 } do
-			decor({
-				Name = "Window",
-				Size = Vector3.new(9, 7, 0.4),
-				CFrame = templeFront * CFrame.new(x, y, -0.2),
-				Color = if row == 2 then Color3.fromRGB(255, 176, 96) else Color3.fromRGB(44, 48, 56),
-				Material = if row == 2 then Enum.Material.Neon else Enum.Material.Glass,
-				Reflectance = if row == 2 then 0 else 0.25,
-				Parent = temple,
-			})
-		end
+		table.insert(openings, { x = x, y = 6, w = 9, h = 7, key = "window", sill = true })
+		table.insert(openings, { x = x, y = 21, w = 9, h = 7, key = "windowLit", sill = true })
 	end
-	WorldKit.sign(temple, "IRON TEMPLE", templeFront * CFrame.new(0, 29.5, -1.2), Vector2.new(50, 8), zone.accent2, "EST. DAY ONE · NO DAYS OFF", { font = Enum.Font.Bangers })
-	-- Rooftop water tank + AC units for the skyline.
-	local tankBase = templeFront * CFrame.new(-34, 35.6, 20)
-	for _, o in { Vector3.new(-3.5, 0, -3.5), Vector3.new(3.5, 0, -3.5), Vector3.new(-3.5, 0, 3.5), Vector3.new(3.5, 0, 3.5) } do
-		decor({ Name = "TankLeg", Size = Vector3.new(0.8, 5, 0.8), CFrame = tankBase * CFrame.new(o + Vector3.new(0, 2.5, 0)), Color = Color3.fromRGB(60, 50, 44), Material = Enum.Material.Metal, Parent = temple })
+	local temple = building(folder, "IronTemple", templeFront, 110, 34, 34, brickPal, openings, function(g, w)
+		g:box(w / 2 - 13, 18, -1, w / 2 + 12, 18, -1, "glow") -- door glow strip
+	end, 1)
+	WorldKit.sign(temple, "IRON TEMPLE", templeFront * CFrame.new(0, 29, -1.9), Vector2.new(50, 7), zone.accent2, "EST. DAY ONE · NO DAYS OFF", { font = Enum.Font.Bangers })
+	-- Rooftop water tank + AC units for the skyline (roof top at y 35).
+	local tank = Voxel.grid()
+	for _, o in { { 1, 1 }, { 8, 1 }, { 1, 8 }, { 8, 8 } } do
+		tank:box(o[1], 0, o[2], o[1], 4, o[2], "metalDark")
 	end
-	part({ Name = "WaterTank", ClassName = "Part", Shape = Enum.PartType.Cylinder, Size = Vector3.new(10, 11, 11), CFrame = tankBase * CFrame.new(0, 10, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(120, 84, 60), Material = Enum.Material.WoodPlanks, Parent = temple })
-	for i, o in { Vector3.new(18, 0, 12), Vector3.new(32, 0, 22) } do
-		part({ Name = "ACUnit", Size = Vector3.new(7, 4, 6), CFrame = templeFront * CFrame.new(o + Vector3.new(0, 36.4 + 2, 0)) * CFrame.Angles(0, math.rad(i * 10), 0), Color = Color3.fromRGB(170, 170, 168), Material = Enum.Material.Metal, Parent = temple })
+	tank:cylinder(4.5, 4.5, 5, 14, 5, "wood")
+	for _, y in { 7, 12 } do
+		ring(tank, 4.5, 4.5, y, y, 4, 5, "woodDark")
+	end
+	tank:cylinder(4.5, 4.5, 15, 15, 4, "woodDark")
+	tank:cylinder(4.5, 4.5, 16, 16, 2.5, "woodDark")
+	tank:cylinder(4.5, 4.5, 17, 17, 1, "woodDark")
+	vox(tank, temple, "WaterTank", templeFront * CFrame.new(-39, 35, 15), 1, brickPal, { into = temple :: Model })
+	for _, o in { Vector3.new(18, 0, 12), Vector3.new(32, 0, 22) } do
+		local ac = Voxel.grid()
+		ac:box(0, 0, 0, 6, 3, 5, "metal")
+		ac:box(1, 4, 1, 5, 4, 4, "metalDark")
+		ac:box(2, 4, 2, 4, 4, 3, "metal")
+		vox(ac, temple, "ACUnit", templeFront * CFrame.new(o.X - 3.5, 35, o.Z - 3), 1, brickPal, { into = temple :: Model })
 	end
 
 	-- West warehouse (graffiti wall) and east supplement shop.
 	local westFront = CFrame.lookAt(c + Vector3.new(-118, 0, -8), c + Vector3.new(0, 0, -8))
-	local warehouse = building(folder, "Warehouse", westFront, 64, 24, 36, Color3.fromRGB(112, 62, 52), Enum.Material.Brick, Color3.fromRGB(96, 92, 90))
-	part({ Name = "RollerDoor", Size = Vector3.new(16, 14, 0.6), CFrame = westFront * CFrame.new(-18, 7, -0.3), Color = Color3.fromRGB(96, 100, 108), Material = Enum.Material.CorrodedMetal, Parent = warehouse })
-	WorldKit.sign(warehouse, "NO PAIN NO MOG", westFront * CFrame.new(10, 13, -0.5), Vector2.new(30, 10), zone.accent, "certified gym district rule #1", GRAFFITI)
+	local warePal = BRICK_PALETTE(Color3.fromRGB(112, 62, 52), Color3.fromRGB(96, 92, 90), zone.accent)
+	local warehouse = building(folder, "Warehouse", westFront, 64, 24, 36, warePal, {
+		{ x = -18, y = 0, w = 16, h = 14, key = "door", stripes = "doorDark" },
+		{ x = -18, y = 17, w = 6, h = 4, key = "window", sill = true },
+		{ x = 22, y = 17, w = 6, h = 4, key = "windowLit", sill = true },
+	}, nil, 2)
+	WorldKit.sign(warehouse, "NO PAIN NO MOG", westFront * CFrame.new(10, 9, -0.5), Vector2.new(30, 10), zone.accent, "certified gym district rule #1", GRAFFITI)
 	dumpster(folder, CFrame.lookAt(c + Vector3.new(-110, 0, 18), c + Vector3.new(0, 0, 18)))
 
 	local eastFront = CFrame.lookAt(c + Vector3.new(118, 0, -8), c + Vector3.new(0, 0, -8))
-	local shop = building(folder, "SuppShop", eastFront, 56, 20, 32, Color3.fromRGB(132, 130, 126), Enum.Material.Concrete, Color3.fromRGB(90, 88, 86))
-	decor({ Name = "ShopWindow", Size = Vector3.new(30, 9, 0.4), CFrame = eastFront * CFrame.new(6, 6.5, -0.2), Color = Color3.fromRGB(255, 222, 160), Material = Enum.Material.Neon, Transparency = 0.15, Parent = shop })
-	part({ Name = "ShopDoor", Size = Vector3.new(8, 11, 0.4), CFrame = eastFront * CFrame.new(-18, 5.5, -0.2), Color = Color3.fromRGB(40, 44, 52), Material = Enum.Material.Glass, Reflectance = 0.3, Parent = shop })
-	decor({ Name = "Awning", Size = Vector3.new(54, 0.6, 7), CFrame = eastFront * CFrame.new(0, 13, -3.2) * CFrame.Angles(math.rad(-15), 0, 0), Color = zone.accent2, Material = Enum.Material.Fabric, Parent = shop })
-	WorldKit.sign(shop, "SUPPS 24/7", eastFront * CFrame.new(0, 17.2, -0.8), Vector2.new(30, 4.6), zone.accent, nil)
+	local shopPal = BRICK_PALETTE(Color3.fromRGB(132, 130, 126), Color3.fromRGB(90, 88, 86), zone.accent2)
+	local shop = building(folder, "SuppShop", eastFront, 56, 20, 32, shopPal, {
+		{ x = 6, y = 2, w = 30, h = 9, key = "shopGlow" },
+		{ x = -18, y = 0, w = 8, h = 11, key = "glass" },
+	}, function(g, w)
+		-- Striped stepped awning over the windows.
+		for x = 1, w - 2 do
+			local key = if math.floor((x - 1) / 4) % 2 == 0 then "stripeA" else "stripeB"
+			g:box(x, 14, -2, x, 14, -1, key)
+			g:box(x, 13, -4, x, 13, -3, key)
+			g:box(x, 12, -6, x, 12, -5, key)
+		end
+	end, 3)
+	WorldKit.sign(shop, "SUPPS 24/7", eastFront * CFrame.new(0, 17.6, -0.9), Vector2.new(30, 4.6), zone.accent, nil)
 	dumpster(folder, CFrame.lookAt(c + Vector3.new(112, 0, 28), c + Vector3.new(0, 0, 28)))
 
-	-- Free-standing graffiti walls.
+	-- Free-standing graffiti walls: a voxel brick wall with the tag on it.
 	for i, g in { { "LEG DAY?", "never heard of her", 208 }, { "NATTY OR NOT? 🤔", "don't answer that", -28 } } do
 		local p = polar(c, 96, g[3], c.Y + 5)
-		WorldKit.sign(folder, g[1], CFrame.lookAt(p, Vector3.new(c.X, p.Y, c.Z)), Vector2.new(26, 10), if i == 1 then Color3.fromRGB(255, 90, 200) else zone.accent2, g[2], GRAFFITI)
+		local signCF = CFrame.lookAt(p, Vector3.new(c.X, p.Y, c.Z))
+		local wall = Voxel.grid()
+		wall:box(0, 0, 0, 27, 10, 1, "wall")
+		for y = 2, 10, 3 do
+			wall:box(0, y, 0, 27, y, 1, "band")
+		end
+		wall:box(-1, 0, -1, 0, 12, 2, "trim")
+		wall:box(27, 0, -1, 28, 12, 2, "trim")
+		wall:box(-1, 11, 0, 28, 11, 1, "trim")
+		vox(wall, folder, "GraffitiWall", signCF * CFrame.new(-14, -5, 0.4), 1, brickPal, { seed = 10 + i })
+		WorldKit.sign(folder, g[1], signCF, Vector2.new(26, 10), if i == 1 then Color3.fromRGB(255, 90, 200) else zone.accent2, g[2], GRAFFITI)
 	end
 
 	-- Chain-link fences along the south-east and south-west curbs.
 	fenceArc(folder, c, 110, 24, 70)
 	fenceArc(folder, c, 110, 110, 156)
 
-	-- Gym gear (WorldAssets) in front of the temple and around the street.
+	-- Gym gear (VoxelProps / WorldAssets) in front of the temple and around the street.
 	local equipment = {
 		{ "SitPress", 10 },
 		{ "BenchPress", 7 },
@@ -686,10 +939,7 @@ local function buildGym(folder: Folder, zone)
 		local position = polar(c, 98, angle, c.Y)
 		local lamp = WorldKit.asset("StreetLamp", CFrame.lookAt(position, Vector3.new(c.X, c.Y, c.Z)), folder, { height = 24, collide = true })
 		if not lamp then
-			local pole = part({ Name = "LampPole", Size = Vector3.new(1.2, 22, 1.2), CFrame = CFrame.new(position + Vector3.new(0, 11, 0)), Color = Color3.fromRGB(40, 40, 50), Parent = folder })
-			local bulb = decor({ Name = "LampBulb", Size = Vector3.new(3, 1.5, 3), CFrame = CFrame.new(position + Vector3.new(0, 22.5, 0)), Color = zone.accent2, Material = Enum.Material.Neon, Parent = folder })
-			WorldKit.light(bulb, zone.accent2, 30, 2)
-			pole.CastShadow = true
+			voxelLamp(folder, position, zone.accent2)
 		end
 	end
 
@@ -711,13 +961,11 @@ end
 local function bubble(parent: Instance, position: Vector3, size: number, color: Color3)
 	local b = decor({
 		Name = "Bubble",
-		ClassName = "Part",
-		Shape = Enum.PartType.Ball,
 		Size = Vector3.new(size, size, size),
-		CFrame = CFrame.new(position),
+		CFrame = CFrame.new(position) * CFrame.Angles(math.rad(20), math.rad(35), 0),
 		Color = color,
 		Material = Enum.Material.Glass,
-		Transparency = 0.55,
+		Transparency = 0.5,
 		Reflectance = 0.25,
 		Parent = parent,
 	})
@@ -726,51 +974,81 @@ end
 
 local PETAL = "rbxassetid://243344623" -- Creator Store "Sakura Petal" (decal 243344624)
 
--- Japanese stone lantern (toro) with a glowing firebox.
+local LANTERN_PALETTE = {
+	stone = pal(Color3.fromRGB(214, 212, 220)),
+	dark = pal(Color3.fromRGB(170, 166, 180)),
+	fire = pal(Color3.fromRGB(255, 170, 110), NEON),
+}
+
+-- Japanese stone lantern (toro) with a glowing firebox, 0.5-stud cells.
 local function stoneLantern(parent: Instance, position: Vector3)
-	local model = Instance.new("Model")
-	model.Name = "StoneLantern"
-	local stone = Color3.fromRGB(214, 212, 220)
-	part({ Name = "Base", Size = Vector3.new(3.2, 1, 3.2), CFrame = CFrame.new(position + Vector3.new(0, 0.5, 0)), Color = stone, Material = Enum.Material.Slate, Parent = model })
-	part({ Name = "Post", ClassName = "Part", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3.6, 1.5, 1.5), CFrame = CFrame.new(position + Vector3.new(0, 2.8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = stone, Material = Enum.Material.Slate, Parent = model })
-	decor({ Name = "Firebox", Size = Vector3.new(2.6, 2.2, 2.6), CFrame = CFrame.new(position + Vector3.new(0, 5.7, 0)), Color = Color3.fromRGB(255, 214, 160), Material = Enum.Material.Neon, Parent = model })
-	decor({ Name = "Roof", Size = Vector3.new(4.4, 0.9, 4.4), CFrame = CFrame.new(position + Vector3.new(0, 7.2, 0)), Color = stone, Material = Enum.Material.Slate, Parent = model })
-	decor({ Name = "Finial", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(1.1, 1.1, 1.1), CFrame = CFrame.new(position + Vector3.new(0, 8.1, 0)), Color = stone, Material = Enum.Material.Slate, Parent = model })
-	model.Parent = parent
+	local g = Voxel.grid()
+	g:box(-3, 0, -3, 3, 1, 3, "dark")
+	g:box(-1, 2, -1, 1, 8, 1, "stone")
+	g:box(-3, 9, -3, 3, 9, 3, "stone")
+	g:box(-2, 10, -2, 2, 13, 2, "fire")
+	for _, x in { -2, 2 } do
+		for _, z in { -2, 2 } do
+			g:box(x, 10, z, x, 13, z, "stone")
+		end
+	end
+	g:box(-4, 14, -4, 4, 14, 4, "dark")
+	g:box(-3, 15, -3, 3, 15, 3, "stone")
+	for _, x in { -4, 4 } do
+		for _, z in { -4, 4 } do
+			g:set(x, 15, z, "dark") -- upturned roof corners
+		end
+	end
+	g:box(-1, 16, -1, 1, 16, 1, "stone")
+	g:set(0, 17, 0, "stone")
+	vox(g, parent, "StoneLantern", CFrame.new(position.X - 0.25, position.Y, position.Z - 0.25), 0.5, LANTERN_PALETTE)
 end
 
--- Giant sheet face mask on an easel, cucumber slices for eyes.
+-- Giant sheet face mask on an easel, cucumber slices for eyes. `cframe` is
+-- on the floor, LookVector towards the viewer. Returns an anchor at the
+-- mask's centre.
 local function faceMask(parent: Instance, cframe: CFrame, zone)
-	local model = Instance.new("Model")
-	model.Name = "SheetMask"
-	for _, side in { -1, 1 } do
-		decor({ Name = "EaselLeg", Size = Vector3.new(0.6, 16, 0.6), CFrame = cframe * CFrame.new(side * 3.5, 8, 1.5) * CFrame.Angles(math.rad(8), 0, math.rad(side * 6)), Color = Color3.fromRGB(150, 104, 70), Material = Enum.Material.Wood, Parent = model })
+	local g = Voxel.grid()
+	for x = -10, 9 do
+		for y = 7, 32 do
+			local dx, dy = (x + 0.5) / 10, (y - 19.5) / 13
+			if dx * dx + dy * dy <= 1 then
+				g:box(x, y, -1, x, y, 0, "mask")
+			end
+		end
 	end
-	local mask = decor({ Name = "Mask", Size = Vector3.new(10, 13, 0.8), CFrame = cframe * CFrame.new(0, 10, 0), Color = Color3.fromRGB(252, 250, 250), Material = Enum.Material.SmoothPlastic, Parent = model })
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.Sphere
-	mesh.Parent = mask
-	for _, side in { -1, 1 } do
-		local eye = cframe * CFrame.new(side * 2.3, 11.6, -0.5) * CFrame.Angles(0, math.rad(90), 0)
-		decor({ Name = "CucumberEye", ClassName = "Part", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 3.4, 3.4), CFrame = eye, Color = Color3.fromRGB(100, 180, 80), Material = Enum.Material.SmoothPlastic, Parent = model })
-		decor({ Name = "CucumberCore", ClassName = "Part", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 2.7, 2.7), CFrame = eye, Color = Color3.fromRGB(214, 242, 176), Material = Enum.Material.SmoothPlastic, Parent = model })
+	for _, cx in { 4.1, -5.1 } do
+		diskZ(g, cx, 22.7, -2, -2, 3.4, "rind")
+		diskZ(g, cx, 22.7, -2, -2, 2.6, "cuke")
 	end
-	decor({ Name = "Smile", Size = Vector3.new(3, 0.7, 0.4), CFrame = cframe * CFrame.new(0, 7, -0.45), Color = zone.accent, Material = Enum.Material.SmoothPlastic, Parent = model })
-	model.Parent = parent
-	return mask
+	g:box(-3, 13, -2, 2, 13, -2, "smile")
+	g:set(-4, 14, -2, "smile")
+	g:set(3, 14, -2, "smile")
+	g:box(-8, 0, 1, -7, 33, 2, "wood")
+	g:box(6, 0, 1, 7, 33, 2, "wood")
+	g:box(-1, 0, 5, 0, 29, 6, "wood")
+	g:box(-1, 30, 3, 0, 30, 4, "wood")
+	g:box(-9, 6, -3, 8, 6, 2, "wood") -- tray
+	local model = vox(g, parent, "SheetMask", cframe, 0.5, {
+		mask = pal(Color3.fromRGB(252, 250, 250)),
+		rind = pal(Color3.fromRGB(80, 160, 70)),
+		cuke = pal(Color3.fromRGB(214, 242, 176)),
+		smile = pal(zone.accent),
+		wood = pal(Color3.fromRGB(150, 104, 70)),
+	})
+	return anchorPart(model, "Mask", cframe * CFrame.new(0, 10, 0), Vector3.new(1, 1, 1))
 end
 
 -- Glow-Up Spa: a pink bathhouse garden with onsen pools and cherry blossom.
 local function buildSpa(folder: Folder, zone)
 	local c = zone.center + Vector3.new(0, 1, 0)
-	local M = Enum.Material
 
 	-- Ground: lawn, a pink-stone courtyard and the path to the arrival pad.
 	WorldKit.slab(M.Grass, c, 420, 420, -12, 1)
 	WorldKit.column(M.Salt, c, 62, -6, 1.15)
 	WorldKit.path(M.Salt, c + Vector3.new(0, 0, 56), c + Vector3.new(0, 0, 112), 16, 1.15)
 
-	-- West: steaming onsen (terrain water in a slate basin, rock rim).
+	-- West: steaming onsen (water in a slate basin, rock rim).
 	local onsen = c + Vector3.new(-74, 0, 20)
 	WorldKit.column(M.Slate, onsen, 18, -8, 1.3)
 	WorldKit.column(M.Air, onsen, 14.5, 0, 8)
@@ -780,33 +1058,79 @@ local function buildSpa(folder: Folder, zone)
 		local a = i * (360 / 14) + rng:NextNumber(-8, 8)
 		WorldKit.ball(M.Rock, polar(onsen, 17.5, a, c.Y), rng:NextNumber(3.6, 5))
 	end
-	local steamPart = decor({ Name = "OnsenSteam", Size = Vector3.new(22, 0.5, 22), CFrame = CFrame.new(onsen.X, c.Y - 0.4, onsen.Z), Transparency = 1, CanQuery = false, Parent = folder })
+	local steamPart = anchorPart(folder, "OnsenSteam", CFrame.new(onsen.X, c.Y - 0.4, onsen.Z), Vector3.new(22, 0.5, 22))
 	WorldKit.steam(steamPart, 8)
 	local tubSign = billboard(steamPart, UDim2.fromScale(16, 3), Vector3.new(0, 9, 0), 120)
 	label(tubSign, "♨️ JACUZZI OF JAWLINES", UDim2.fromScale(1, 1), UDim2.new(), zone.accent)
 
-	-- East: rose milk bath (a raised marble tub of pink milk).
+	-- East: rose milk bath (a raised marble tub of pink milk, petals afloat).
 	local bath = c + Vector3.new(74, 0, 20)
-	disc("MilkBathRim", bath, 15, 3, c.Y + 2.6, { Color = Color3.fromRGB(255, 255, 255), Material = Enum.Material.Marble, Parent = folder })
-	local milk = disc("MilkBath", bath, 13, 0.4, c.Y + 2.75, { Color = Color3.fromRGB(255, 196, 218), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+	local bg = Voxel.grid()
+	ring(bg, 0, 0, 0, 3, 13, 15, "marble")
+	bg:cylinder(0, 0, 0, 1, 13, "marble")
+	bg:cylinder(0, 0, 2, 2, 13, "milk")
+	for _, p in { { 4, 3 }, { -6, 2 }, { 1, -7 }, { -3, 8 }, { 8, -4 }, { -9, -3 }, { 6, 8 } } do
+		bg:set(p[1], 3, p[2], "petal")
+	end
+	local _, bathParts = vox(bg, folder, "MilkBathTub", CFrame.new(bath.X - 0.5, c.Y - 0.4, bath.Z - 0.5), 1, {
+		marble = pal(Color3.fromRGB(255, 255, 255)),
+		milk = pal(Color3.fromRGB(255, 196, 218), nil, { name = "Milk" }),
+		petal = pal(Color3.fromRGB(240, 90, 140), nil, { name = "Petal" }),
+	})
+	for _, p in bathParts do
+		if p.Name == "Milk" or p.Name == "Petal" then
+			p.CanCollide = false
+			if p.Name == "Petal" then
+				p.Size = Vector3.new(p.Size.X, 0.3, p.Size.Z)
+				p.Position -= Vector3.new(0, 0.35, 0)
+			end
+		end
+	end
+	local milk = anchorPart(folder, "MilkBath", CFrame.new(bath.X, c.Y + 2.6, bath.Z), Vector3.new(26, 0.4, 26))
 	WorldKit.steam(milk, 8, Color3.fromRGB(255, 225, 240))
 	local bathSign = billboard(milk, UDim2.fromScale(16, 3), Vector3.new(0, 8, 0), 120)
 	label(bathSign, "🌸 ROSE MILK BATH", UDim2.fromScale(1, 1), UDim2.new(), zone.accent)
 
-	-- The bathhouse: white plaster, pink tiled gable roof, wooden veranda.
+	-- The bathhouse: white plaster, stepped pink gable roof, wooden veranda.
+	-- Cells: x 0..99 = local -50..50, z k = local k - 10 (facade at z 10).
 	local front = CFrame.lookAt(c + Vector3.new(0, 0, -92), c)
 	local house = Instance.new("Model")
 	house.Name = "Bathhouse"
-	part({ Name = "Walls", Size = Vector3.new(96, 16, 28), CFrame = front * CFrame.new(0, 8, 14), Color = Color3.fromRGB(255, 248, 244), Material = Enum.Material.Plaster, Parent = house })
-	part({ Name = "Veranda", Size = Vector3.new(100, 1.2, 9), CFrame = front * CFrame.new(0, 0.6, -4.5), Color = Color3.fromRGB(176, 120, 82), Material = Enum.Material.WoodPlanks, Parent = house })
-	local roofColor = Color3.fromRGB(255, 150, 186)
-	part({ ClassName = "WedgePart", Name = "RoofFront", Size = Vector3.new(106, 9, 21), CFrame = front * CFrame.new(0, 20.5, 0.5), Color = roofColor, Material = Enum.Material.ClayRoofTiles, Parent = house })
-	part({ ClassName = "WedgePart", Name = "RoofBack", Size = Vector3.new(106, 9, 21), CFrame = front * CFrame.new(0, 20.5, 21.5) * CFrame.Angles(0, math.rad(180), 0), Color = roofColor, Material = Enum.Material.ClayRoofTiles, Parent = house })
-	decor({ Name = "Ridge", Size = Vector3.new(107, 1.2, 1.8), CFrame = front * CFrame.new(0, 25.4, 11), Color = Color3.fromRGB(220, 110, 150), Material = Enum.Material.SmoothPlastic, Parent = house })
-	for _, x in { -45, -30, -15, 15, 30, 45 } do
-		part({ Name = "Post", Size = Vector3.new(1.4, 15, 1.4), CFrame = front * CFrame.new(x, 8.7, -8.5), Color = Color3.fromRGB(120, 76, 56), Material = Enum.Material.Wood, Parent = house })
+	local hg = Voxel.grid()
+	hg:box(2, 0, 10, 97, 15, 37, "plaster")
+	hg:box(2, 0, 10, 97, 0, 37, "beam") -- sill
+	hg:box(1, 15, 9, 98, 15, 9, "beam") -- eave beam
+	for z = 1, 9 do
+		hg:box(1, 0, z, 98, 0, z, if z % 2 == 0 then "deck" else "deckDark")
 	end
-	part({ Name = "Door", Size = Vector3.new(14, 11, 0.4), CFrame = front * CFrame.new(0, 6.7, -0.2), Color = Color3.fromRGB(110, 72, 52), Material = Enum.Material.Wood, Parent = house })
+	for _, x in { -45, -30, -15, 15, 30, 45 } do
+		hg:box(50 + x, 1, 1, 50 + x, 15, 1, "beam")
+	end
+	hg:box(43, 1, 10, 56, 11, 10, nil) -- door recess
+	hg:box(43, 1, 11, 56, 11, 11, "door")
+	for _, x in { -38, -22, 22, 38 } do
+		local x0, x1 = 50 + x - 5, 50 + x + 5
+		hg:box(x0, 4, 10, x1, 11, 10, "beam")
+		hg:box(x0 + 1, 5, 10, x1 - 1, 10, 10, "shoji")
+		hg:box(50 + x, 5, 10, 50 + x, 10, 10, "beam")
+		hg:box(x0 + 1, 7, 10, x1 - 1, 7, 10, "beam")
+	end
+	for k = 0, 9 do
+		local inset = math.floor(k * 2.1)
+		hg:box(-3, 16 + k, inset, 102, 16 + k, 41 - inset, if k == 0 then "roofEdge" elseif k == 9 then "ridge" else "roof")
+	end
+	hg:box(-4, 26, 20, 103, 26, 21, "ridge")
+	vox(hg, folder, "BathhouseVoxels", front * CFrame.new(-50, 0, -10), 1, {
+		plaster = pal(Color3.fromRGB(255, 248, 244)),
+		beam = pal(Color3.fromRGB(120, 76, 56)),
+		deck = pal(Color3.fromRGB(176, 120, 82)),
+		deckDark = pal(Color3.fromRGB(150, 100, 68)),
+		door = pal(Color3.fromRGB(110, 72, 52)),
+		shoji = pal(Color3.fromRGB(255, 240, 220)),
+		roof = pal(Color3.fromRGB(255, 150, 186)),
+		roofEdge = pal(Color3.fromRGB(220, 110, 150)),
+		ridge = pal(Color3.fromRGB(200, 90, 135)),
+	}, { into = house, seed = 4 })
 	local noren = decor({ Name = "Noren", Size = Vector3.new(14, 4.5, 0.3), CFrame = front * CFrame.new(0, 10.4, -0.6), Color = zone.accent, Material = Enum.Material.Fabric, Parent = house })
 	local norenGui = Instance.new("SurfaceGui")
 	norenGui.Face = Enum.NormalId.Front
@@ -815,26 +1139,58 @@ local function buildSpa(folder: Folder, zone)
 	norenGui.LightInfluence = 0.4
 	norenGui.Parent = noren
 	label(norenGui, "♨️ ゆ ♨️", UDim2.fromScale(0.9, 0.8), UDim2.fromScale(0.05, 0.1), Color3.fromRGB(255, 255, 255))
-	for _, x in { -38, -22, 22, 38 } do
-		decor({ Name = "ShojiFrame", Size = Vector3.new(11, 8, 0.2), CFrame = front * CFrame.new(x, 8, -0.15), Color = Color3.fromRGB(120, 76, 56), Material = Enum.Material.Wood, Parent = house })
-		decor({ Name = "Shoji", Size = Vector3.new(10, 7, 0.2), CFrame = front * CFrame.new(x, 8, -0.3), Color = Color3.fromRGB(255, 240, 220), Material = Enum.Material.SmoothPlastic, Parent = house })
-	end
-	WorldKit.sign(house, "GLOW-UP BATHHOUSE", front * CFrame.new(0, 13.8, -9.4), Vector2.new(34, 4.4), Color3.fromRGB(235, 80, 150), nil, {
+	WorldKit.sign(house, "GLOW-UP BATHHOUSE", front * CFrame.new(0, 13.6, -9.6), Vector2.new(34, 4.4), Color3.fromRGB(235, 80, 150), nil, {
 		board = Color3.fromRGB(255, 246, 250),
-		material = Enum.Material.Marble,
+		material = Enum.Material.SmoothPlastic,
 		stroke = Color3.fromRGB(255, 255, 255),
 		frameColor = zone.accent,
 	})
-	WorldKit.stringLights(house, (front * CFrame.new(-50, 16.2, -10)).Position, (front * CFrame.new(50, 16.2, -10)).Position, 1.4, 14, { zone.accent, Color3.fromRGB(255, 255, 255) })
+	WorldKit.stringLights(house, (front * CFrame.new(-50, 15.8, -10.4)).Position, (front * CFrame.new(50, 15.8, -10.4)).Position, 1.4, 14, { zone.accent, Color3.fromRGB(255, 255, 255) })
 	house.Parent = folder
 
-	-- Giant mirror: "mirror mirror on the wall".
+	-- Giant mirror: "mirror mirror on the wall". Gold voxel frame with a
+	-- stepped arch, glass pane, a neon heart crest.
 	local mirrorCF = CFrame.lookAt(c + Vector3.new(0, 15, -4), c + Vector3.new(0, 15, 60))
-	part({ Name = "MirrorBack", Size = Vector3.new(16, 26, 1.2), CFrame = mirrorCF * CFrame.new(0, 0, 0.6), Color = Color3.fromRGB(255, 215, 94), Material = Enum.Material.SmoothPlastic, Parent = folder })
-	part({ Name = "MirrorGlass", Size = Vector3.new(13.5, 23.5, 0.4), CFrame = mirrorCF * CFrame.new(0, 0, -0.2), Color = Color3.fromRGB(210, 235, 255), Material = Enum.Material.Glass, Reflectance = 0.6, Transparency = 0.1, Parent = folder })
-	local crest = decor({ Name = "MirrorCrest", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(5, 5, 5), CFrame = mirrorCF * CFrame.new(0, 14.5, 0), Color = zone.accent, Material = Enum.Material.Neon, Parent = folder })
+	local mg = Voxel.grid()
+	mg:box(0, 0, 0, 15, 25, 0, "gold")
+	mg:box(0, 0, -1, 1, 25, -1, "gold")
+	mg:box(14, 0, -1, 15, 25, -1, "gold")
+	mg:box(0, 0, -1, 15, 1, -1, "gold")
+	mg:box(0, 24, -1, 15, 25, -1, "gold")
+	for y = 22, 25 do
+		local n = y - 22
+		mg:box(0, y, -1, n, y, 0, nil)
+		mg:box(15 - n, y, -1, 15, y, 0, nil)
+	end
+	for _, j in { { 7, 25 }, { 8, 25 }, { 0, 12 }, { 15, 12 }, { 7, 0 }, { 8, 0 } } do
+		mg:set(j[1], j[2], -2, "jewel")
+	end
+	mg:box(1, -1, -1, 3, -1, 0, "goldDark")
+	mg:box(12, -1, -1, 14, -1, 0, "goldDark")
+	local heart = { " XX.XX ", "XXXXXXX", "XXXXXXX", " XXXXX ", "  XXX  ", "   X   " }
+	for r, row in heart do
+		for col = 1, #row do
+			if string.sub(row, col, col) == "X" then
+				mg:box(4 + col, 32 - r, -1, 4 + col, 32 - r, 0, "crest")
+			end
+		end
+	end
+	local mirrorModel = vox(mg, folder, "Mirror", mirrorCF * CFrame.new(-8, -13, 0), 1, {
+		gold = pal(Color3.fromRGB(255, 215, 94)),
+		goldDark = pal(Color3.fromRGB(210, 160, 60)),
+		jewel = pal(zone.accent2, NEON),
+		crest = pal(zone.accent, NEON),
+	})
+	part({ Name = "MirrorGlass", Size = Vector3.new(12, 22, 0.4), CFrame = mirrorCF * CFrame.new(0, 0, -0.2), Color = Color3.fromRGB(210, 235, 255), Material = Enum.Material.Glass, Reflectance = 0.6, Transparency = 0.1, Parent = mirrorModel })
+	local crest = anchorPart(mirrorModel, "MirrorCrest", mirrorCF * CFrame.new(0, 15.5, -0.5), Vector3.new(1, 1, 1))
 	WorldKit.light(crest, zone.accent, 26, 2)
-	disc("MirrorBase", c + Vector3.new(0, 0, -4), 9, 1.2, c.Y + 1.2, { Color = Color3.fromRGB(255, 255, 255), Material = Enum.Material.Marble, Parent = folder })
+	local base = Voxel.grid()
+	base:cylinder(0, 0, 0, 0, 9.5, "lip")
+	base:cylinder(0, 0, 1, 1, 8, "marble")
+	vox(base, folder, "MirrorBase", CFrame.new(c.X - 0.5, c.Y - 0.8, c.Z - 4.5), 1, {
+		marble = pal(Color3.fromRGB(255, 255, 255)),
+		lip = pal(zone.accent),
+	})
 	local mirrorGui = billboard(crest, UDim2.fromScale(30, 7), Vector3.new(0, 6, 0), 220)
 	label(mirrorGui, "🪞 MIRROR MIRROR", UDim2.fromScale(1, 0.6), UDim2.new(), zone.accent)
 	label(mirrorGui, "who's the moggest of them all?", UDim2.fromScale(1, 0.4), UDim2.fromScale(0, 0.6), Color3.fromRGB(255, 255, 255))
@@ -861,24 +1217,30 @@ local function buildSpa(folder: Folder, zone)
 
 	-- Towel stacks and cucumber stepping slices.
 	local pastel = { Color3.fromRGB(255, 190, 220), Color3.fromRGB(180, 235, 255), Color3.fromRGB(255, 255, 255), Color3.fromRGB(210, 190, 255) }
+	local towelPalette = { t1 = pal(pastel[1]), t2 = pal(pastel[2]), t3 = pal(pastel[3]), t4 = pal(pastel[4]) }
 	for i, angle in { -170, -10, 160, 20 } do
 		local p = polar(c, 66, angle, c.Y)
+		local g = Voxel.grid()
 		for level = 0, 3 do
-			decor({
-				Name = "Towel",
-				Size = Vector3.new(5, 1.2, 3.4),
-				CFrame = CFrame.new(p + Vector3.new(0, 0.6 + level * 1.2, 0)) * CFrame.Angles(0, math.rad(level * 9 + i * 20), 0),
-				Color = pastel[(level + i) % #pastel + 1],
-				Material = Enum.Material.Fabric,
-				CanCollide = true,
-				Parent = folder,
-			})
+			local dx = (level + i) % 2
+			local dz = if level == 2 then 1 else 0
+			g:box(-5 + dx, level * 2, -3 + dz, 4 + dx, level * 2 + 1, 3 + dz, "t" .. ((level + i) % 4 + 1))
 		end
+		vox(g, folder, "Towels", CFrame.new(p.X, p.Y, p.Z) * CFrame.Angles(0, math.rad(i * 20), 0), 0.5, towelPalette)
 	end
+	local cukePalette = {
+		rind = pal(Color3.fromRGB(110, 190, 90)),
+		core = pal(Color3.fromRGB(210, 240, 170)),
+		seed = pal(Color3.fromRGB(170, 210, 120)),
+	}
 	for i = 1, 6 do
 		local p = polar(c, 30 + (i % 2) * 6, 70 + i * 7, c.Y)
-		disc("Cucumber", p, 3, 0.5, c.Y + 0.4, { Color = Color3.fromRGB(110, 190, 90), Material = Enum.Material.SmoothPlastic, Parent = folder })
-		disc("CucumberCore", p, 2.4, 0.55, c.Y + 0.43, { Color = Color3.fromRGB(210, 240, 170), Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = folder })
+		local g = Voxel.grid()
+		g:cylinder(0, 0, 0, 0, 2.6, "rind")
+		g:cylinder(0, 0, 0, 0, 1.6, "core")
+		g:set(0, 0, 0, "seed")
+		local _, parts = vox(g, folder, "Cucumber", CFrame.new(p.X - 0.5, p.Y, p.Z - 0.5), 1, cukePalette, { shadow = false })
+		flatten(parts, c.Y + 0.4, 0.5)
 	end
 
 	-- Sheet-mask easels flanking the path.
@@ -894,7 +1256,7 @@ local function buildSpa(folder: Folder, zone)
 	local bubbleColors = { zone.accent, zone.accent2, Color3.fromRGB(255, 255, 255) }
 	for i = 1, 10 do
 		local p = polar(c, rng:NextNumber(20, 90), rng:NextNumber(0, 360), c.Y + rng:NextNumber(10, 30))
-		bubble(folder, p, rng:NextNumber(2.5, 6), bubbleColors[i % #bubbleColors + 1])
+		bubble(folder, p, rng:NextNumber(2.5, 5), bubbleColors[i % #bubbleColors + 1])
 	end
 
 	local signs = {
@@ -905,12 +1267,12 @@ local function buildSpa(folder: Folder, zone)
 		local position = polar(c, s[4], s[3], c.Y + 13)
 		WorldKit.sign(folder, s[1], CFrame.lookAt(position, Vector3.new(c.X, position.Y, c.Z)), Vector2.new(24, 8), if i % 2 == 0 then Color3.fromRGB(80, 170, 230) else Color3.fromRGB(235, 80, 150), s[2], {
 			board = Color3.fromRGB(255, 246, 250),
-			material = Enum.Material.Marble,
+			material = Enum.Material.SmoothPlastic,
 			stroke = Color3.fromRGB(255, 255, 255),
 			subColor = Color3.fromRGB(120, 90, 110),
 			frameColor = if i % 2 == 0 then zone.accent2 else zone.accent,
 		})
-		part({ Name = "SignPost", Size = Vector3.new(1.5, 9, 1.5), CFrame = CFrame.new(position - Vector3.new(0, 8.5, 0)), Color = Color3.fromRGB(255, 255, 255), Material = Enum.Material.Marble, Parent = folder })
+		signPost(folder, position - Vector3.new(0, 13, 0), 9, Color3.fromRGB(255, 255, 255))
 	end
 
 	ModelLoader.placeDecor("mewing", CFrame.lookAt(polar(c, 64, 135, c.Y), Vector3.new(c.X, c.Y, c.Z)), 18, folder)
@@ -935,10 +1297,47 @@ local function buildSpa(folder: Folder, zone)
 	})
 end
 
--- Sigma Summit's mountain: terrain rock with snow on the upper slopes, a
--- flat snowy plateau on top and a ring of jagged peaks around it.
+-- Voxel rock spire (fallback when VoxelProps/WorldAssets has no RockSpire):
+-- stacked shrinking blocks with a snowy tip.
+local function voxelSpire(parent: Instance, base: Vector3, height: number, color: Color3, seed: number)
+	local rng = Random.new(seed)
+	local g = Voxel.grid()
+	local cells = math.floor(height / 2)
+	local ox, oz = 0, 0
+	for y = 0, cells - 1 do
+		local t = y / cells
+		local r = math.max(1, math.floor(4 * (1 - t) + 0.5))
+		if y % 4 == 3 then
+			ox = math.clamp(ox + rng:NextInteger(-1, 1), -1, 1)
+			oz = math.clamp(oz + rng:NextInteger(-1, 1), -1, 1)
+		end
+		g:box(ox - r, y, oz - r, ox + r - 1, y, oz + r - 1, if t > 0.8 then "snow" elseif y % 5 == 0 then "dark" else "rock")
+	end
+	vox(g, parent, "Spire", CFrame.new(base), 2, {
+		rock = pal(color),
+		dark = pal(Voxel.shade(color, 0.2)),
+		snow = pal(Color3.fromRGB(238, 244, 255)),
+	})
+end
+
+-- Voxel ice crystal cluster (fallback when Crystals/CrystalBig are missing).
+local function voxelCrystals(parent: Instance, base: Vector3, height: number, tint: Color3, collide: boolean)
+	local g = Voxel.grid()
+	local h = math.max(3, math.floor(height))
+	g:box(0, 0, 0, 1, h - 2, 1, "c")
+	g:box(0, h - 1, 0, 0, h - 1, 0, "c")
+	g:box(2, 0, 0, 2, math.floor(h * 0.6), 0, "c")
+	g:box(-1, 0, 1, -1, math.floor(h * 0.45), 1, "c")
+	g:box(1, 0, -1, 1, math.floor(h * 0.35), -1, "c")
+	local model = vox(g, parent, "Crystal", CFrame.new(base.X - 0.5, base.Y, base.Z - 0.5), 1, {
+		c = pal(tint, NEON, { transparency = 0.15 }),
+	}, { collide = collide, shadow = false })
+	return model
+end
+
+-- Sigma Summit's mountain: rock with snow on the upper slopes, a flat snowy
+-- plateau on top and a ring of jagged peaks around it (ground via WorldKit).
 local function buildMountain(folder: Folder, zone)
-	local M = Enum.Material
 	local top = zone.center.Y -- plateau surface is top + 1
 	local base = Vector3.new(zone.center.X, 0, zone.center.Z)
 
@@ -995,7 +1394,7 @@ local function buildMountain(folder: Folder, zone)
 		local p = polar(base, 114, angle, top - 12)
 		local height = 40 + (i % 3) * 18
 		if not WorldKit.asset("RockSpire", CFrame.new(p) * CFrame.Angles(0, math.rad(i * 50), 0), folder, { height = height, collide = true, tint = Color3.fromRGB(104, 110, 128), shadows = true }) then
-			part({ Name = "Spire", Size = Vector3.new(12, height, 12), CFrame = CFrame.new(p + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, math.rad(i * 50), math.rad(4)), Color = Color3.fromRGB(104, 110, 128), Material = Enum.Material.Rock, Parent = folder })
+			voxelSpire(folder, p, height, Color3.fromRGB(104, 110, 128), i)
 		end
 	end
 end
@@ -1051,33 +1450,66 @@ local function buildSummit(folder: Folder, zone)
 	local c = zone.center + Vector3.new(0, 1, 0)
 	local ice = Color3.fromRGB(140, 220, 255)
 
-	-- Invisible wall so nobody tumbles off the peak (icy rail marks it).
+	-- Invisible wall so nobody tumbles off the peak; a chunky voxel ice
+	-- fence (snow-capped posts + glowing rail) marks it.
 	local segments = 28
+	local segLen = 2 * math.pi * (zone.radius + 1) / segments
+	local fencePalette = {
+		ice = pal(Color3.fromRGB(170, 225, 255)),
+		snow = pal(Color3.fromRGB(240, 246, 255)),
+		rail = pal(ice, NEON),
+	}
+	local fence = Instance.new("Model")
+	fence.Name = "IceFence"
+	local half = math.floor(segLen / 2 / 0.5 + 0.5)
 	for i = 1, segments do
 		local angle = i * (360 / segments)
 		local p = polar(c, zone.radius + 1, angle, c.Y + 7)
 		local cf = CFrame.lookAt(p, Vector3.new(c.X, p.Y, c.Z))
-		part({ Name = "EdgeWall", Size = Vector3.new(2 * math.pi * (zone.radius + 1) / segments + 1, 14, 1), CFrame = cf, Transparency = 1, CanTouch = false, CastShadow = false, Parent = folder })
-		decor({ Name = "EdgeRail", Size = Vector3.new(2 * math.pi * (zone.radius + 1) / segments + 0.4, 0.5, 0.5), CFrame = cf * CFrame.new(0, -4.5, 0), Color = ice, Material = Enum.Material.Neon, Parent = folder })
+		part({ Name = "EdgeWall", Size = Vector3.new(segLen + 1, 14, 1), CFrame = cf, Transparency = 1, CanTouch = false, CastShadow = false, Parent = folder })
+		local g = Voxel.grid()
+		g:box(-half - 1, 0, -1, -half, 6, 0, "ice")
+		g:box(-half - 2, 7, -2, -half + 1, 7, 1, "snow")
+		g:box(-half + 1, 4, -1, half - 2, 4, 0, "rail")
+		vox(g, fence, "EdgeRail", cf * CFrame.new(0, -7, 0), 0.5, fencePalette, { into = fence, collide = false, shadow = false })
 	end
+	fence.Parent = folder
 
-	-- Throne dais facing the arrival point (south).
+	-- Throne dais facing the arrival point (south): two stepped voxel tiers
+	-- with neon rims; top at c.Y + 4.
 	local dais = c + Vector3.new(0, 0, -6)
-	disc("Dais1", dais, 15, 2, c.Y + 2, { Color = Color3.fromRGB(72, 80, 104), Material = Enum.Material.Slate, Parent = folder })
-	disc("Dais1Glow", dais, 15.6, 1.4, c.Y + 1.6, { Color = ice, Material = Enum.Material.Neon, Parent = folder })
-	disc("Dais2", dais, 10, 2, c.Y + 4, { Color = Color3.fromRGB(96, 106, 132), Material = Enum.Material.Slate, Parent = folder })
-	disc("Dais2Glow", dais, 10.5, 1.4, c.Y + 3.6, { Color = zone.accent, Material = Enum.Material.Neon, Parent = folder })
-	local throneCF = CFrame.lookAt(dais + Vector3.new(0, 4, 0), dais + Vector3.new(0, 4, -50)) -- the asset faces its +Z
+	local dg = Voxel.grid()
+	dg:cylinder(0, 0, 0, 0, 16.5, "slate")
+	dg:cylinder(0, 0, 1, 1, 16.5, "iceGlow")
+	dg:cylinder(0, 0, 2, 2, 15, "slate")
+	dg:cylinder(0, 0, 3, 3, 11, "accentGlow")
+	dg:cylinder(0, 0, 4, 4, 10, "slate2")
+	vox(dg, folder, "Dais", CFrame.new(dais.X - 0.5, c.Y - 1, dais.Z - 0.5), 1, {
+		slate = pal(Color3.fromRGB(72, 80, 104)),
+		slate2 = pal(Color3.fromRGB(96, 106, 132)),
+		iceGlow = pal(ice, NEON),
+		accentGlow = pal(zone.accent, NEON),
+	})
+	-- Props face -Z (VoxelProps convention): look south at the arrival pad.
+	local throneCF = CFrame.lookAt(dais + Vector3.new(0, 4, 0), dais + Vector3.new(0, 4, 50))
 	local throne = WorldKit.asset("Throne", throneCF, folder, { height = 15, collide = true, shadows = true, name = "SigmaThrone" })
 	if not throne then
-		part({ Name = "ThroneSeat", Size = Vector3.new(8, 3, 7), CFrame = throneCF * CFrame.new(0, 1.5, 0), Color = Color3.fromRGB(120, 40, 160), Material = Enum.Material.Fabric, Parent = folder })
-		part({ Name = "ThroneBack", Size = Vector3.new(8, 14, 1.5), CFrame = throneCF * CFrame.new(0, 7, -3), Color = Color3.fromRGB(255, 215, 94), Material = Enum.Material.Metal, Parent = folder })
+		local tg = Voxel.grid()
+		tg:box(-4, 0, -3, 3, 2, 3, "seat")
+		tg:box(-4, 3, 2, 3, 14, 3, "gold")
+		tg:box(-5, 0, -3, -5, 5, 3, "gold")
+		tg:box(4, 0, -3, 4, 5, 3, "gold")
+		for x = -4, 3, 2 do
+			tg:set(x, 15, 2, "gold")
+		end
+		vox(tg, folder, "SigmaThrone", throneCF * CFrame.new(0.5, 0, 0), 1, {
+			seat = pal(Color3.fromRGB(120, 40, 160)),
+			gold = pal(Color3.fromRGB(255, 215, 94)),
+		})
 	end
 	local crown = decor({
 		Name = "Crown",
-		ClassName = "Part",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(4, 4, 4),
+		Size = Vector3.new(3.4, 3.4, 3.4),
 		CFrame = CFrame.new(dais + Vector3.new(0, 24, 0)),
 		Color = zone.accent2,
 		Material = Enum.Material.Neon,
@@ -1115,7 +1547,7 @@ local function buildSummit(folder: Folder, zone)
 				end
 			end
 		else
-			decor({ Name = "Crystal", Size = Vector3.new(4, 12, 4), CFrame = CFrame.new(p + Vector3.new(0, 5, 0)) * CFrame.Angles(math.rad(15), math.rad(i * 37), math.rad(10)), Color = tint, Material = Enum.Material.Neon, Parent = folder })
+			voxelCrystals(folder, p, if big then 14 else 7, tint, big)
 		end
 	end
 
@@ -1133,7 +1565,7 @@ local function buildSummit(folder: Folder, zone)
 			board = Color3.fromRGB(30, 34, 48),
 			frameColor = if i % 2 == 0 then zone.accent2 else ice,
 		})
-		part({ Name = "SignPost", Size = Vector3.new(1.5, 8, 1.5), CFrame = CFrame.new(position - Vector3.new(0, 8, 0)), Color = Color3.fromRGB(70, 76, 96), Material = Enum.Material.Slate, Parent = folder })
+		signPost(folder, position - Vector3.new(0, 12, 0), 8, Color3.fromRGB(70, 76, 96))
 	end
 
 	aurora(folder, c)
@@ -1160,7 +1592,7 @@ local THEMES = {
 
 local WELCOME_STYLES: { [string]: WorldKit.SignStyle } = {
 	gym = GRAFFITI,
-	spa = { board = Color3.fromRGB(255, 246, 250), material = Enum.Material.Marble, textColor = Color3.fromRGB(235, 80, 150), stroke = Color3.fromRGB(255, 255, 255), subColor = Color3.fromRGB(120, 90, 110) },
+	spa = { board = Color3.fromRGB(255, 246, 250), material = Enum.Material.SmoothPlastic, textColor = Color3.fromRGB(235, 80, 150), stroke = Color3.fromRGB(255, 255, 255), subColor = Color3.fromRGB(120, 90, 110) },
 	summit = { board = Color3.fromRGB(30, 34, 48) },
 }
 
@@ -1172,17 +1604,15 @@ function ZoneBuilder.buildZone(world: Instance, zone: ZoneConfig.ZoneDef): Folde
 	local c = Vector3.new(zone.center.X, floorTop, zone.center.Z)
 	local theme = THEMES[zone.id]
 	if not theme then
-		-- Themed zones paint their own terrain ground; others get a disc.
-		disc("Floor", c, zone.radius, ZONE_FLOOR_THICKNESS, floorTop, {
-			Color = zone.floorColor,
-			Material = zone.floorMaterial,
-			Parent = folder,
-		})
-		disc("FloorRim", c, zone.radius + 2, ZONE_FLOOR_THICKNESS - 0.2, floorTop - 0.1, {
-			Color = zone.accent,
-			Material = Enum.Material.Neon,
-			CastShadow = false,
-			Parent = folder,
+		-- Themed zones lay their own ground; others get a stepped voxel disc
+		-- (2-stud cells) with a neon rim.
+		local g = Voxel.grid()
+		local r = zone.radius / 2
+		g:cylinder(0, 0, 0, 0, r, "floor")
+		ring(g, 0, 0, 0, 0, r, r + 1, "rim")
+		vox(g, folder, "Floor", CFrame.new(c.X - 1, floorTop - ZONE_FLOOR_THICKNESS, c.Z - 1), 2, {
+			floor = pal(zone.floorColor),
+			rim = pal(zone.accent, NEON),
 		})
 	end
 
@@ -1204,7 +1634,7 @@ function ZoneBuilder.buildZone(world: Instance, zone: ZoneConfig.ZoneDef): Folde
 		("%s · stations pay x%s"):format(zone.tagline, tostring(zone.zoneMultiplier)),
 		WELCOME_STYLES[zone.id]
 	)
-	part({ Name = "SignPost", Size = Vector3.new(1.5, 8, 1.5), CFrame = CFrame.new(welcome - Vector3.new(0, 8, 0)), Color = zone.stone, Material = zone.stoneMaterial, Parent = folder })
+	signPost(folder, welcome - Vector3.new(0, 12, 0), 8, zone.stone)
 
 	if theme then
 		theme(folder, zone)

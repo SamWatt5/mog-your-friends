@@ -10,6 +10,7 @@
 -- don't stack) and goes through a global SFX volume (Sound.setSfxVolume).
 -- A def with `layers` plays several sounds at once (purchase = coin + click).
 
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
 local Sound = {}
@@ -51,7 +52,36 @@ local SOUNDS: { [string]: Def } = {
 
 local DEFAULT_GAP = 0.04
 
-local MUSIC = { id = 123019067452355, volume = 0.25 } -- ForgeGUI music_lobby (90s loop)
+type Track = { id: number, volume: number }
+
+local MUSIC: Track = { id = 123019067452355, volume = 0.25 } -- ForgeGUI music_lobby (90s loop)
+
+-- Per-area music + a quiet ambience bed (Sound.setZone, called by
+-- World/ZoneClient). All of these come from Roblox's licensed libraries
+-- (APM Music uploads by "APMOfficial", Pro Sound Effects uploads by
+-- "ProSoundEffects"), free to use in any experience. MUSIC above is the
+-- fallback: for unknown zones and for any zone track that fails to load.
+local ZONE_AUDIO: { [string]: { music: Track, ambience: Track? } } = {
+	plaza = {
+		music = { id = 1839930857, volume = 0.22 }, -- APM "Sparkle Breeze (b)": carefree synth pop
+		ambience = { id = 9112835068, volume = 0.12 }, -- PSE "Neighborhood Birds 2": morning birds, loop
+	},
+	gym = {
+		music = { id = 1839970369, volume = 0.22 }, -- APM "Wild Out b": bass-heavy euphoric hip hop instrumental
+		ambience = { id = 9112822695, volume = 0.1 }, -- PSE "Las Vegas Traffic 3": 4 PM traffic + footsteps, loop
+	},
+	spa = {
+		music = { id = 1840718487, volume = 0.22 }, -- APM "Chilled (Ol)"
+		ambience = { id = 9119647236, volume = 0.14 }, -- PSE "Stream Small River 1": flowing water
+	},
+	summit = {
+		music = { id = 1840089632, volume = 0.22 }, -- APM "The Pinnacle A"
+		ambience = { id = 9113286969, volume = 0.16 }, -- PSE "Barstow Wind Light Blustery Low Howl 2"
+	},
+}
+
+local FADE_TIME = 1.5 -- crossfade length (s)
+local LOAD_TIMEOUT = 20 -- s before a zone track that hasn't loaded falls back
 
 local folder = Instance.new("Folder")
 folder.Name = "UISounds"
@@ -89,9 +119,6 @@ for name, def in SOUNDS do
 	end
 end
 
-local music = makePlayer("Music", MUSIC.id, MUSIC.volume)
-music.Looping = true
-music:Play()
 
 function Sound.play(name: string)
 	local def = SOUNDS[name]
@@ -141,14 +168,200 @@ function Sound.getSfxVolume(): number
 	return sfxVolume
 end
 
-function Sound.setMusicEnabled(on: boolean)
-	if on then
-		if not music.IsPlaying then
-			music:Play()
+-- Music + ambience -----------------------------------------------------------
+-- One lazily created, looping AudioPlayer per track id. Each has a fade
+-- gain (0..1) that a Heartbeat loop moves toward its target at 1/FADE_TIME
+-- per second; Volume = track volume * gain * channel volume. Switching
+-- zones sets the new track's target to 1 and every other track's to 0, so
+-- the gains of one channel never sum above 1 (no two tracks at full
+-- volume, even when zones change mid-fade). Faded-out players are stopped.
+
+type Channel = "music" | "ambience"
+type Fader = { player: AudioPlayer, track: Track, channel: Channel, gain: number, target: number }
+
+local faders: { [number]: Fader } = {}
+local current: { [Channel]: number? } = {}
+local failed: { [number]: boolean } = {} -- track ids that failed to load
+local musicEnabled = true
+local ambienceVolume = 1
+local currentZone: string? = nil
+local zoneSet = false
+local fadeConnection: RBXScriptConnection? = nil
+local refresh: () -> ()
+
+local function channelVolume(channel: Channel): number
+	if channel == "music" then
+		return if musicEnabled then 1 else 0
+	end
+	return ambienceVolume
+end
+
+local function applyVolume(f: Fader)
+	f.player.Volume = f.track.volume * f.gain * channelVolume(f.channel)
+end
+
+local function step(dt: number)
+	local busy = false
+	local delta = dt / FADE_TIME
+	for id, f in faders do
+		if f.gain ~= f.target then
+			if f.gain < f.target then
+				f.gain = math.min(f.target, f.gain + delta)
+			else
+				f.gain = math.max(f.target, f.gain - delta)
+			end
+			applyVolume(f)
+			busy = busy or f.gain ~= f.target
 		end
-	else
-		music:Stop()
+		if f.gain <= 0 and f.target <= 0 and f.player.IsPlaying then
+			f.player:Stop()
+		end
+	end
+	if not busy and fadeConnection then
+		fadeConnection:Disconnect()
+		fadeConnection = nil
 	end
 end
+
+local function startFading()
+	if not fadeConnection then
+		fadeConnection = RunService.Heartbeat:Connect(step)
+	end
+end
+
+local function getFader(track: Track, channel: Channel): Fader
+	local f = faders[track.id]
+	if not f then
+		local player = makePlayer(channel .. "_" .. track.id, track.id, 0)
+		player.Looping = true
+		f = { player = player, track = track, channel = channel, gain = 0, target = 0 }
+		faders[track.id] = f
+		-- A track that never loads (moderated / offline) is swapped for the
+		-- lobby loop (music) or silence (ambience).
+		task.spawn(function()
+			local started = os.clock()
+			while not player.IsReady and os.clock() - started < LOAD_TIMEOUT do
+				task.wait(0.5)
+			end
+			if not player.IsReady and track.id ~= MUSIC.id then
+				failed[track.id] = true
+				if current[channel] == track.id then
+					refresh()
+				end
+			end
+		end)
+	end
+	return f
+end
+
+-- Point a channel at a track (nil = silence) and fade everything else out.
+local function setChannel(channel: Channel, track: Track?)
+	local wanted = track and track.id
+	current[channel] = wanted
+	for id, f in faders do
+		if f.channel == channel and id ~= wanted then
+			f.target = 0
+		end
+	end
+	if track and channelVolume(channel) > 0 then
+		local f = getFader(track, channel)
+		f.target = 1
+		if not f.player.IsPlaying then
+			f.player:Play()
+		end
+	end
+	startFading()
+end
+
+local function musicFor(zoneId: string?): Track
+	local def = zoneId and ZONE_AUDIO[zoneId]
+	if def and not failed[def.music.id] then
+		return def.music
+	end
+	return MUSIC
+end
+
+local function ambienceFor(zoneId: string?): Track?
+	local def = zoneId and ZONE_AUDIO[zoneId]
+	local amb = def and def.ambience
+	if amb and not failed[amb.id] then
+		return amb
+	end
+	return nil
+end
+
+function refresh()
+	setChannel("music", if musicEnabled then musicFor(currentZone) else nil)
+	setChannel("ambience", if ambienceVolume > 0 then ambienceFor(currentZone) else nil)
+end
+
+-- Crossfade (FADE_TIME) music and ambience to an area's tracks. Unknown
+-- ids get the lobby music and no ambience. Safe to call repeatedly.
+function Sound.setZone(zoneId: string?)
+	zoneSet = true
+	if zoneId == currentZone and (current.music ~= nil or not musicEnabled) then
+		return
+	end
+	currentZone = zoneId
+	refresh()
+end
+
+function Sound.getZone(): string?
+	return currentZone
+end
+
+function Sound.setMusicEnabled(on: boolean)
+	if on == musicEnabled then
+		return
+	end
+	musicEnabled = on
+	for _, f in faders do
+		if f.channel == "music" then
+			applyVolume(f)
+		end
+	end
+	setChannel("music", if on then musicFor(currentZone) else nil)
+end
+
+function Sound.isMusicEnabled(): boolean
+	return musicEnabled
+end
+
+-- Multiplier for the ambience beds (separate from music and SFX). 0..1.
+function Sound.setAmbienceVolume(volume: number)
+	local was = ambienceVolume
+	ambienceVolume = math.clamp(volume, 0, 1)
+	for _, f in faders do
+		if f.channel == "ambience" then
+			applyVolume(f)
+		end
+	end
+	if (was > 0) ~= (ambienceVolume > 0) then
+		setChannel("ambience", if ambienceVolume > 0 then ambienceFor(currentZone) else nil)
+	end
+end
+
+function Sound.getAmbienceVolume(): number
+	return ambienceVolume
+end
+
+-- Warm the other areas' tracks in the background (creating the
+-- AudioPlayer starts its download) so a later crossfade isn't waiting on it.
+task.delay(5, function()
+	for _, def in ZONE_AUDIO do
+		getFader(def.music, "music")
+		if def.ambience then
+			getFader(def.ambience, "ambience")
+		end
+	end
+end)
+
+-- Nothing called setZone (e.g. ZoneClient failed to load): play the lobby
+-- loop so the game isn't silent.
+task.delay(3, function()
+	if not zoneSet then
+		Sound.setZone(nil)
+	end
+end)
 
 return Sound

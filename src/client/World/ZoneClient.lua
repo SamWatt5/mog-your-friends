@@ -383,6 +383,7 @@ end
 
 local function onZoneChanged(zone: ZoneConfig.ZoneDef, announce: boolean)
 	currentZone = zone.id
+	Sound.setZone(zone.id) -- crossfade to the area's music + ambience
 	applyLook(zone)
 	if announce then
 		Sound.play("zone") -- whoosh; the banner itself slides in with overshoot (Effects.announce)
@@ -451,6 +452,21 @@ zoneTeleportedRemote.OnClientEvent:Connect(function(zoneId)
 		arrivalRing(zone.accent or Color3.fromRGB(120, 200, 255))
 	end
 end)
+
+-- Area music at spawn: the player starts in the hub (currentZone); on each
+-- (re)spawn, pick the music for wherever the character actually is. The
+-- poll loop above still handles the Lighting look on the next tick.
+Sound.setZone(currentZone)
+local function onCharacter(character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if root and root:IsA("BasePart") then
+		Sound.setZone(ZoneConfig.zoneAt(root.Position).id)
+	end
+end
+localPlayer.CharacterAdded:Connect(onCharacter)
+if localPlayer.Character then
+	task.spawn(onCharacter, localPlayer.Character)
+end
 
 applyAll()
 zoneUnlocksRemote:FireServer()

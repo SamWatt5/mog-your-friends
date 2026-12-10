@@ -52,13 +52,30 @@ export type Context = {
 
 type Module = { run: (ctx: Context) -> number }
 
-local MODULES: { [string]: string } = {
-	jaw_reps = "ChewRhythm",
-	mewing = "TonguePosture",
-	skincare = "PimplePopper",
-	gym = "PRAttempt",
-	sleep_schedule = "PhonePurge",
+-- Variants per task: the server's seed picks one (seed % #list), so the
+-- choice is deterministic per run and needs no server change. A variant
+-- module may export `title` / `hint` to replace TaskConfig's qte text.
+local MODULES: { [string]: { string } } = {
+	jaw_reps = { "ChewRhythm", "JawlineSlice" },
+	mewing = { "TonguePosture", "MewStack" },
+	skincare = { "PimplePopper", "RoutineRush" },
+	gym = { "PRAttempt", "RepRhythm" },
+	sleep_schedule = { "PhonePurge", "CountSheep" },
 }
+
+local function pickModule(taskId: string, seed: number?): string?
+	local list = MODULES[taskId]
+	if not list or #list == 0 then
+		return nil
+	end
+	-- Studio testing: set a "ForceVariant" number attribute on this module.
+	local forced = script:GetAttribute("ForceVariant")
+	if type(forced) == "number" and list[forced] then
+		return list[forced]
+	end
+	local n = if type(seed) == "number" and seed == seed and math.abs(seed) < 2 ^ 52 then math.floor(math.abs(seed)) else 0
+	return list[(n % #list) + 1]
+end
 
 local OVERLAY_Z = 70 -- above panels/HUD, below toasts (80) and floating numbers (90)
 local RESULT_HOLD_SECONDS = 1.25
@@ -297,7 +314,7 @@ end
 
 function Minigames.run(taskId: string, seed: number?, onScored: ((score: number) -> ())?): number?
 	local def = TaskConfig.get(taskId)
-	local moduleName = MODULES[taskId]
+	local moduleName = pickModule(taskId, seed)
 	local moduleScript = moduleName and script:FindFirstChild(moduleName)
 	if active or not screenGui or not def or not (moduleScript and moduleScript:IsA("ModuleScript")) then
 		return nil
@@ -310,6 +327,8 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 	active = true
 
 	local input = preferredInput()
+	local qteTitle = if type((module :: any).title) == "string" then (module :: any).title else def.qte.title
+	local qteHint = if type((module :: any).hint) == "string" then (module :: any).hint else def.qte.hint
 
 	-- Backdrop + window ---------------------------------------------------
 	local overlay = Kit.new("Frame", {
@@ -342,7 +361,7 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		Name = "Title",
 		Size = UDim2.new(1, -70, 0, 34),
 		Position = UDim2.fromOffset(16, 10),
-		Text = ("%s  %s"):format(def.icon, string.upper(def.qte.title)),
+		Text = ("%s  %s"):format(def.icon, string.upper(qteTitle)),
 		TextSize = 26,
 		TextScaled = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -350,9 +369,9 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 	})
 	local hintLabel = Kit.label({
 		Name = "Hint",
-		Size = UDim2.new(1, -70, 0, 20),
+		Size = UDim2.new(1, -230, 0, 20),
 		Position = UDim2.fromOffset(16, 44),
-		Text = def.qte.hint,
+		Text = qteHint,
 		TextSize = 15,
 		TextScaled = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -362,7 +381,7 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		Name = "Status",
 		Size = UDim2.fromOffset(160, 22),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -16, 0, 44),
+		Position = UDim2.new(1, -60, 0, 44), -- clear of the close button
 		Text = "",
 		TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -441,9 +460,9 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 			maxSize.MaxSize = Vector2.new(640, 560)
 			titleLabel.Size = UDim2.new(1, -70, 0, 34)
 			titleLabel.Position = UDim2.fromOffset(16, 10)
-			hintLabel.Size = UDim2.new(1, -70, 0, 20)
+			hintLabel.Size = UDim2.new(1, -230, 0, 20) -- leave room for Status on the right
 			hintLabel.Position = UDim2.fromOffset(16, 44)
-			status.Position = UDim2.new(1, -16, 0, 44)
+			status.Position = UDim2.new(1, -60, 0, 44)
 			timerBack.Position = UDim2.fromOffset(16, 72)
 			area.Size = UDim2.new(1, -24, 1, -98)
 			area.Position = UDim2.fromOffset(12, 88)
@@ -472,9 +491,9 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		window.Position = windowHome
 		titleLabel.Size = UDim2.new(1, -70, 0, 26)
 		titleLabel.Position = UDim2.fromOffset(14, 6)
-		hintLabel.Size = UDim2.new(1, -190, 0, 16)
+		hintLabel.Size = UDim2.new(1, -230, 0, 16)
 		hintLabel.Position = UDim2.fromOffset(14, 33)
-		status.Position = UDim2.new(1, -14, 0, 31)
+		status.Position = UDim2.new(1, -56, 0, 31)
 		timerBack.Position = UDim2.fromOffset(14, 53)
 		area.Size = UDim2.new(1, -20, 1, -70)
 		area.Position = UDim2.fromOffset(10, 64)

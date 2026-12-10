@@ -14,7 +14,7 @@ local PlayerDataStore = {}
 
 local DEFAULT_DATA = {
 	mogScore = 0,
-	clout = 100, -- enough for a couple of Chopped Capsules: first hatch is instant
+	clout = 200, -- enough for a couple of Chopped Capsules: first hatch is instant
 	activeBoosts = {}, -- list of { boostId, expiresAt }, see Currency/BoostService.lua
 	processedPurchaseIds = {}, -- recent Robux receipt ids, see Monetization/ReceiptService.lua
 	taskCooldowns = {}, -- [taskId] = unix timestamp last completed

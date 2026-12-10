@@ -14,11 +14,11 @@ SpinConfig.PLAYTIME_SPIN_SECONDS = 20 * 60 -- every 20 min online earns +1 spin
 SpinConfig.MAX_BANKED_SPINS = 25
 
 SpinConfig.segments = {
-	{ id = "clout_s", label = "Clout", icon = "💰", color = Color3.fromHex("FFD75E"), weight = 22, reward = { clout = 100, incomeSeconds = 60 } },
+	{ id = "clout_s", label = "Clout", icon = "💰", color = Color3.fromHex("FFD75E"), weight = 22, reward = { clout = 100, incomeSeconds = 30 } },
 	{ id = "capsule_std", label = "Chopped", icon = "💊", color = Color3.fromHex("9B5CFF"), weight = 16, reward = { capsule = { id = "Standard", n = 1 } } },
-	{ id = "clout_m", label = "Clout+", icon = "💰", color = Color3.fromHex("FFB13D"), weight = 16, reward = { clout = 300, incomeSeconds = 180 } },
+	{ id = "clout_m", label = "Clout+", icon = "💰", color = Color3.fromHex("FFB13D"), weight = 16, reward = { clout = 300, incomeSeconds = 90 } },
 	{ id = "grind", label = "Grind", icon = "⚡", color = Color3.fromHex("3FD17E"), weight = 12, reward = { boost = "grind_boost" } },
-	{ id = "clout_l", label = "Clout++", icon = "🤑", color = Color3.fromHex("FF8A3D"), weight = 10, reward = { clout = 1000, incomeSeconds = 600 } },
+	{ id = "clout_l", label = "Clout++", icon = "🤑", color = Color3.fromHex("FF8A3D"), weight = 10, reward = { clout = 1000, incomeSeconds = 300 } },
 	{ id = "luck", label = "Luck", icon = "🍀", color = Color3.fromHex("2EC4B6"), weight = 10, reward = { boost = "luck_boost" } },
 	{ id = "capsule_gym", label = "Gym Rat", icon = "🏋️", color = Color3.fromHex("5C7CFF"), weight = 7, reward = { capsule = { id = "Gym", n = 1 } } },
 	{ id = "spin", label = "+1 Spin", icon = "🎡", color = Color3.fromHex("FF4DE1"), weight = 5, reward = { spins = 1 } },
@@ -30,7 +30,7 @@ SpinConfig.segments = {
 		color = Color3.fromHex("FF2E63"),
 		weight = 0.5,
 		mega = true,
-		reward = { clout = 5000, incomeSeconds = 1800, capsule = { id = "Mogger", n = 1 } },
+		reward = { clout = 5000, incomeSeconds = 900, capsule = { id = "Mogger", n = 1 } },
 	},
 }
 

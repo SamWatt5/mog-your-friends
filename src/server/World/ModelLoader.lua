@@ -16,9 +16,12 @@ local ModelAssets = require(ReplicatedStorage.Shared.Config.ModelAssets)
 
 local ModelLoader = {}
 
-local DISC_TOP = 1.7 -- WorldBuilder's Base cylinder: centre y=1, 1.4 thick
+-- One LoadAsset per id per server: the first caller loads, concurrent
+-- callers wait for it, everyone gets a fresh clone of the cached template.
+local templates: { [number]: Model | false } = {}
+local loading: { [number]: boolean } = {}
 
-local function fetch(id: number): Model?
+local function load(id: number): Model?
 	local ok, container = pcall(InsertService.LoadAsset, InsertService, id)
 	if not ok or not container then
 		warn(("[ModelLoader] LoadAsset(%d) failed: %s"):format(id, tostring(container)))
@@ -41,6 +44,24 @@ local function fetch(id: number): Model?
 		return nil
 	end
 	return model
+end
+
+local function fetch(id: number): Model?
+	while loading[id] do
+		task.wait(0.1)
+	end
+	local cached = templates[id]
+	if cached == nil then
+		loading[id] = true
+		local okLoad, result = pcall(load, id)
+		loading[id] = nil
+		cached = if okLoad and result then result else false
+		templates[id] = cached
+	end
+	if cached then
+		return (cached :: Model):Clone()
+	end
+	return nil
 end
 
 local function prepare(model: Model)
@@ -96,6 +117,9 @@ local function place(station: Model, key: string, entry: ModelAssets.Entry)
 		return
 	end
 
+	-- Top of the station's Base disc (cylinder lying on its side: X = thickness).
+	local DISC_TOP = disc.Position.Y + disc.Size.X / 2
+
 	local model = fetch(entry.id)
 	if not model then
 		return
@@ -136,6 +160,43 @@ local function place(station: Model, key: string, entry: ModelAssets.Entry)
 		local clearance = if gem then 7.5 else 4.5
 		gui.StudsOffsetWorldSpace = Vector3.new(0, top + clearance - holder.Position.Y, 0)
 	end
+end
+
+-- Places a ModelAssets prop as free-standing decor (e.g. a giant jawline
+-- bust in Sigma Summit): scaled to `height`, bottom-centre at `cframe`.
+-- Async; nothing happens if the asset can't load.
+function ModelLoader.placeDecor(key: string, cframe: CFrame, height: number, parent: Instance, tint: Color3?)
+	local entry = ModelAssets[key]
+	if not entry or not entry.id or entry.id <= 0 then
+		return
+	end
+	task.spawn(function()
+		local model = fetch(entry.id)
+		if not model then
+			return
+		end
+		model.Name = "Decor_" .. key
+		prepare(model)
+		local size = model:GetExtentsSize()
+		model:ScaleTo(model:GetScale() * (height / math.max(size.Y, 1e-3)))
+		model.PrimaryPart = nil
+		local boxCFrame, extents = model:GetBoundingBox()
+		model.WorldPivot = CFrame.new(boxCFrame.Position - Vector3.new(0, extents.Y / 2, 0))
+		model:PivotTo(cframe)
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.CastShadow = true
+				if tint then
+					d.Color = tint
+				end
+			end
+		end
+		if parent.Parent then
+			model.Parent = parent
+		else
+			model:Destroy()
+		end
+	end)
 end
 
 function ModelLoader.load(world: Instance)

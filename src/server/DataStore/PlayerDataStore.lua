@@ -29,6 +29,7 @@ local DEFAULT_DATA = {
 	lastDailyDay = 0, -- os.time() // 86400 of the last claimed daily reward
 	lastOnline = 0, -- unix time of the last save, for offline earnings
 	quests = { day = 0, list = {} }, -- daily quests, see Progression/QuestService.lua
+	unlockedZones = {}, -- [zoneId] = true once reached, see World/ZoneService.lua
 	redeemedCodes = {}, -- [CODE] = true, see Progression/CodeService.lua
 	spins = 0, -- banked extra Spin Wheel spins, see Progression/SpinService.lua
 	lastFreeSpin = 0, -- os.time() of the last free daily spin

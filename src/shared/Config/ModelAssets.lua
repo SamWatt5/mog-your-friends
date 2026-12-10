@@ -16,6 +16,24 @@
 -- Source GLBs: assets/forgegui/models/<key>.glb (ForgeGUI-prepared, 1 unit
 -- = 1 stud, ~9.5 studs tall, bottom-centre pivot).
 
+-- Creator Store decor (not loaded from here): stored scrubbed (no scripts,
+-- anchored, pivot = bottom centre) in ServerStorage.WorldAssets of the
+-- place and cloned by server/World/WorldKit.asset, with primitive
+-- fallbacks when missing. Name in WorldAssets -> source asset id:
+--   TreeA/TreeB/TreeC/TreeD/TreeTall, BushA/BushB  79689531752352  Yasu's Stylized Tree Pack (mvyasu)
+--   Sakura        80974560057890   Stylized Sakura Tree (DoguinTheBuilder)
+--   SitPress      85148210162186   Sit Press gym machine
+--   PunchingBag   139858885706740  Punching Bag
+--   BenchPress    109734131044193  Bench Press
+--   DumbbellRack  135828978084027  Dumbbell Rack (cube3D)
+--   Crystals      73894899236917   Crystals pack
+--   CrystalBig    71763728043131   Stylized crystal (union)
+--   StreetLamp    15472204631      Street Lamp Light
+--   Fountain      13654372733      Water fountain (Mint Cafe)
+--   RockSpire     71535302908047   Sea Stack (cube3D)
+--   Throne        93276497804592   Royal Lion Throne (keeps its Seat)
+-- Skyboxes (ids in ZoneConfig): 110638127709480 vaporwave, 100556987073859 purple galaxy.
+
 export type Entry = {
 	id: number,
 	height: number,

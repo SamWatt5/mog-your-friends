@@ -1,0 +1,393 @@
+-- Client side of the zones (server: World/ZoneService, Shared ZoneConfig).
+--   * asks the server for this player's unlocks (ZoneUnlocks) and listens
+--     for changes
+--   * gate barriers (tag "ZoneBarrier", attribute ZoneId): CanCollide off
+--     locally once the zone is unlocked, lock text swaps to "ENTER". The
+--     server still checks everything (portal entry, trespassing).
+--   * teleport pad prompts (tag "ZoneTeleportPrompt"): action text shows
+--     the lock state
+--   * per-zone look: when the player walks/teleports into a zone, tween
+--     the Lighting atmosphere / colour grade / clock / sky to that zone's
+--     ZoneConfig.look, and back to the hub's golden hour on return
+--   * Sigma Summit: purple lightning bolts while you're up there
+--
+-- Everything here is local only: Lighting edits on the client never
+-- replicate, so other players keep their own zone's look.
+
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local ZoneConfig = require(ReplicatedStorage.Shared.Config.ZoneConfig)
+
+local Sound = require(script.Parent.Parent.Sound)
+local Effects = require(script.Parent.Parent.UI.Effects)
+
+local localPlayer = Players.LocalPlayer
+
+local ZoneClient = {}
+
+local unlocks: { [string]: boolean } = { [ZoneConfig.HUB] = true }
+local currentZone = ZoneConfig.HUB
+
+local zoneUnlocksRemote = Net.get("ZoneUnlocks")
+local zoneTeleportedRemote = Net.get("ZoneTeleported")
+
+function ZoneClient.isUnlocked(zoneId: string): boolean
+	return unlocks[zoneId] == true
+end
+
+function ZoneClient.getCurrentZone(): string
+	return currentZone
+end
+
+-- Gates -------------------------------------------------------------------
+
+local function applyBarrier(barrier: Instance)
+	if not barrier:IsA("BasePart") then
+		return
+	end
+	local zoneId = barrier:GetAttribute("ZoneId")
+	local zone = ZoneConfig.get(zoneId)
+	if not zone then
+		return
+	end
+	local open = unlocks[zone.id] == true
+	barrier.CanCollide = not open
+	barrier.Transparency = if open then 0.85 else 0
+	barrier.Color = if open then zone.accent else Color3.fromRGB(255, 90, 120)
+	local gui = barrier:FindFirstChild("LockGui")
+	local lockLabel = gui and gui:FindFirstChild("LockLabel")
+	if lockLabel and lockLabel:IsA("TextLabel") then
+		lockLabel.Text = if open
+			then ("✅ ENTER %s"):format(string.upper(zone.name))
+			else ("🔒 Reach %s to enter"):format(zone.requiredTier or "?")
+		lockLabel.TextColor3 = if open then zone.accent else Color3.new(1, 1, 1)
+	end
+end
+
+local function applyPrompt(prompt: Instance)
+	if not prompt:IsA("ProximityPrompt") then
+		return
+	end
+	local zone = ZoneConfig.get(prompt:GetAttribute("TeleportZone"))
+	if not zone then
+		return
+	end
+	if unlocks[zone.id] then
+		prompt.ActionText = if zone.id == ZoneConfig.HUB then "Back to Plaza" else "Teleport"
+	else
+		prompt.ActionText = ("🔒 %s needed"):format(zone.requiredTier or "?")
+	end
+end
+
+local function applyAll()
+	for _, barrier in CollectionService:GetTagged("ZoneBarrier") do
+		applyBarrier(barrier)
+	end
+	for _, prompt in CollectionService:GetTagged("ZoneTeleportPrompt") do
+		applyPrompt(prompt)
+	end
+end
+
+CollectionService:GetInstanceAddedSignal("ZoneBarrier"):Connect(applyBarrier)
+CollectionService:GetInstanceAddedSignal("ZoneTeleportPrompt"):Connect(applyPrompt)
+
+local firstUnlocks = true
+zoneUnlocksRemote.OnClientEvent:Connect(function(newUnlocks)
+	if type(newUnlocks) ~= "table" then
+		return
+	end
+	local fresh = {}
+	for _, id in ZoneConfig.order do
+		if newUnlocks[id] == true then
+			fresh[id] = true
+		end
+	end
+	fresh[ZoneConfig.HUB] = true
+	if not firstUnlocks then
+		for _, id in ZoneConfig.order do
+			if fresh[id] and not unlocks[id] then
+				local zone = ZoneConfig.get(id)
+				if zone then
+					Effects.celebrate(
+						("%s UNLOCKED"):format(string.upper(zone.name)),
+						("walk through the gate · stations pay x%s"):format(tostring(zone.zoneMultiplier)),
+						zone.accent,
+						"tierUp"
+					)
+				end
+			end
+		end
+	end
+	firstUnlocks = false
+	unlocks = fresh
+	applyAll()
+end)
+
+-- Zone looks ----------------------------------------------------------------
+
+type Baseline = {
+	clockTime: number,
+	atmosphere: { [string]: any }?,
+	grade: { [string]: any }?,
+	sky: { [string]: any }?,
+	hadSky: boolean,
+}
+
+local baseline: Baseline? = nil
+local localSky: Sky? = nil
+local LOOK_TWEEN = TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+
+local function atmosphere(): Atmosphere?
+	return Lighting:FindFirstChildOfClass("Atmosphere")
+end
+
+local function grade(): ColorCorrectionEffect?
+	return Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
+end
+
+local SKY_FIELDS = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "StarCount", "CelestialBodiesShown" }
+
+local function captureBaseline()
+	if baseline then
+		return
+	end
+	local a = atmosphere()
+	local g = grade()
+	local serverSky = Lighting:FindFirstChildOfClass("Sky")
+	local skyProps = nil
+	if serverSky then
+		skyProps = {}
+		for _, field in SKY_FIELDS do
+			skyProps[field] = (serverSky :: any)[field]
+		end
+	end
+	baseline = {
+		clockTime = Lighting.ClockTime,
+		atmosphere = a and { Color = a.Color, Decay = a.Decay, Density = a.Density } or nil,
+		grade = g and { TintColor = g.TintColor, Saturation = g.Saturation, Contrast = g.Contrast, Brightness = g.Brightness } or nil,
+		sky = skyProps,
+		hadSky = serverSky ~= nil,
+	}
+end
+
+local function setSky(def: ZoneConfig.SkyDef?)
+	local serverSky = Lighting:FindFirstChildOfClass("Sky")
+	if localSky and localSky ~= serverSky then
+		serverSky = localSky
+	end
+	if def then
+		local sky = serverSky
+		if not sky then
+			sky = Instance.new("Sky")
+			sky.Name = "ZoneSky"
+			sky.Parent = Lighting
+			localSky = sky
+		end
+		local s = sky :: Sky
+		s.SkyboxBk, s.SkyboxDn, s.SkyboxFt = def.bk, def.dn, def.ft
+		s.SkyboxLf, s.SkyboxRt, s.SkyboxUp = def.lf, def.rt, def.up
+		s.StarCount = def.stars
+		s.CelestialBodiesShown = def.celestial
+	elseif baseline then
+		if localSky then
+			localSky:Destroy()
+			localSky = nil
+		end
+		local sky = Lighting:FindFirstChildOfClass("Sky")
+		if sky and baseline.sky then
+			for field, value in baseline.sky do
+				(sky :: any)[field] = value
+			end
+		end
+	end
+end
+
+local function tween(instance: Instance?, goal: { [string]: any })
+	if instance and next(goal) then
+		TweenService:Create(instance, LOOK_TWEEN, goal):Play()
+	end
+end
+
+local function applyLook(zone: ZoneConfig.ZoneDef)
+	captureBaseline()
+	local base = baseline :: Baseline
+	local look = zone.look
+	local isHub = zone.id == ZoneConfig.HUB
+
+	local clock = if isHub then base.clockTime else (look.clockTime or base.clockTime)
+	tween(Lighting, { ClockTime = clock })
+
+	local a = atmosphere()
+	if a then
+		if isHub and base.atmosphere then
+			tween(a, base.atmosphere)
+		elseif not isHub then
+			local goal = {}
+			if look.atmosphereColor then
+				goal.Color = look.atmosphereColor
+			end
+			if look.atmosphereDecay then
+				goal.Decay = look.atmosphereDecay
+			end
+			if look.atmosphereDensity then
+				goal.Density = look.atmosphereDensity
+			end
+			tween(a, goal)
+		end
+	end
+
+	local g = grade()
+	if g then
+		if isHub and base.grade then
+			tween(g, base.grade)
+		elseif not isHub then
+			local goal = {}
+			if look.tint then
+				goal.TintColor = look.tint
+			end
+			if look.saturation then
+				goal.Saturation = look.saturation
+			end
+			if look.contrast then
+				goal.Contrast = look.contrast
+			end
+			if look.brightness then
+				goal.Brightness = look.brightness
+			end
+			tween(g, goal)
+		end
+	end
+
+	setSky(if isHub then nil else look.sky)
+end
+
+-- Sigma Summit lightning ------------------------------------------------------
+
+local boltFolder: Folder? = nil
+
+local function strike(zone: ZoneConfig.ZoneDef)
+	local rng = Random.new()
+	if not boltFolder or not boltFolder.Parent then
+		boltFolder = Instance.new("Folder")
+		boltFolder.Name = "LocalLightning"
+		boltFolder.Parent = workspace
+	end
+	local angle = rng:NextNumber(0, math.pi * 2)
+	local distance = rng:NextNumber(130, 260)
+	local ground = zone.center + Vector3.new(math.cos(angle) * distance, rng:NextNumber(-60, 20), math.sin(angle) * distance)
+	local top = ground + Vector3.new(rng:NextNumber(-30, 30), 220, rng:NextNumber(-30, 30))
+	local segments = 9
+	local last = top
+	local parts = {}
+	for i = 1, segments do
+		local t = i / segments
+		local nextPoint = top:Lerp(ground, t)
+		if i < segments then
+			nextPoint += Vector3.new(rng:NextNumber(-14, 14), 0, rng:NextNumber(-14, 14))
+		end
+		local length = (nextPoint - last).Magnitude
+		local p = Instance.new("Part")
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = if i % 2 == 0 then zone.accent else Color3.fromRGB(230, 200, 255)
+		p.Size = Vector3.new(1.6, 1.6, length)
+		p.CFrame = CFrame.lookAt((last + nextPoint) / 2, nextPoint)
+		p.Parent = boltFolder
+		table.insert(parts, p)
+		last = nextPoint
+	end
+	local flash = Instance.new("PointLight")
+	flash.Color = zone.accent
+	flash.Range = 60
+	flash.Brightness = 6
+	flash.Parent = parts[#parts]
+
+	local g = grade()
+	if g then
+		local before = g.Brightness
+		g.Brightness = before + 0.12
+		task.delay(0.08, function()
+			if g.Parent then
+				TweenService:Create(g, TweenInfo.new(0.25), { Brightness = before }):Play()
+			end
+		end)
+	end
+	task.delay(0.18, function()
+		for _, p in parts do
+			p:Destroy()
+		end
+	end)
+end
+
+local lightningRunning = false
+local function lightningLoop()
+	if lightningRunning then
+		return
+	end
+	lightningRunning = true
+	task.spawn(function()
+		while currentZone == "summit" do
+			local zone = ZoneConfig.get("summit")
+			if zone then
+				pcall(strike, zone)
+			end
+			task.wait(math.random(18, 45) / 10)
+		end
+		lightningRunning = false
+	end)
+end
+
+-- Zone tracking ---------------------------------------------------------------
+
+local function onZoneChanged(zone: ZoneConfig.ZoneDef, announce: boolean)
+	currentZone = zone.id
+	applyLook(zone)
+	if announce then
+		Effects.announce(
+			if zone.zoneMultiplier > 1
+				then ("%s %s · stations pay x%s"):format(zone.icon, string.upper(zone.name), tostring(zone.zoneMultiplier))
+				else ("%s %s"):format(zone.icon, string.upper(zone.name)),
+			zone.accent
+		)
+	end
+	if zone.id == "summit" then
+		lightningLoop()
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		local character = localPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			local zone = ZoneConfig.zoneAt(root.Position)
+			if zone.id ~= currentZone then
+				local ok, err = pcall(onZoneChanged, zone, true)
+				if not ok then
+					warn("[ZoneClient] " .. tostring(err))
+				end
+			end
+		end
+	end
+end)
+
+zoneTeleportedRemote.OnClientEvent:Connect(function(zoneId)
+	if ZoneConfig.get(zoneId) then
+		Sound.play("pop")
+	end
+end)
+
+applyAll()
+zoneUnlocksRemote:FireServer()
+
+return ZoneClient

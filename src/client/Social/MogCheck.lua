@@ -132,6 +132,30 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerAdded:Connect(onPlayer)
 
+-- The server gives every character a "MogInteract" prompt (battle/trade),
+-- including ours. Our own one is always the nearest prompt and shares E with
+-- the station prompts, and ProximityPrompts show one per key, so it hid
+-- every station. Disable it locally (Enabled is per-client for display).
+local function hideOwnInteract(character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	if not root then
+		return
+	end
+	local function check(child: Instance)
+		if child:IsA("ProximityPrompt") and child.Name == "MogInteract" then
+			child.Enabled = false
+		end
+	end
+	for _, child in root:GetChildren() do
+		check(child)
+	end
+	root.ChildAdded:Connect(check)
+end
+localPlayer.CharacterAdded:Connect(hideOwnInteract)
+if localPlayer.Character then
+	task.spawn(hideOwnInteract, localPlayer.Character)
+end
+
 ---------------------------------------------------------------- invite card
 
 local inviteCard: Frame? = nil

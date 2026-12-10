@@ -23,6 +23,25 @@
 -- Everything 3D is local (client-created) and lives in one Workspace folder.
 -- Debris/confetti/emoji run on a tiny anchored "sim" (custom gravity +
 -- BulkMoveTo) instead of physics, so it's cheap and identical on phones.
+-- The voxel models shatter into cubes of a few cells on burst.
+--
+-- Pluggable "kinds": the stage planning, camera, drop -> charge -> burst
+-- timeline, effects, safety nets and cleanup are shared; what gets opened and
+-- what it reveals come from a kind table. The crate kind is the default;
+-- client/UI/EggCutscene passes an egg kind (voxel eggs + hatched pet):
+--   CrateCutscene.startKind(kind, id, results, ctx) -> Session?
+--   kind = {
+--     name: string,                          -- Workspace folder name
+--     build: (id) -> (Model, CrateInfo),     -- see CrateModels
+--     rank: (result) -> number,              -- RarityConfig.order index
+--     rarity: (result) -> string,
+--     title: (id) -> string,                 -- hint while dropping
+--     banner: (crate, big) -> { title, name, sub, accent, rainbow, offsetY },
+--     emoji: { string }?, wobble: number?, hold: ((best) -> number)?,
+--     onBurst: ((session, crate, fx: BasePart, isBest) -> ())?,
+--     onStep: ((session, dt) -> ())?,
+--   }
+-- Only one cutscene (any kind) runs at a time: CrateCutscene.isActive().
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -97,6 +116,45 @@ local CONFETTI = {
 
 local active = nil -- the running Session, if any
 
+local function rarityColor(rarity: string): Color3
+	local info = RarityConfig[rarity]
+	return info and info.color or Color3.new(1, 1, 1)
+end
+
+-- The default kind: capsule crates revealing Auras.
+local CRATE_KIND = {
+	name = "CrateCutscene",
+	build = CrateModels.build,
+	rank = function(result)
+		return AuraUtil.rarityIndex(result.rarity)
+	end,
+	rarity = function(result)
+		return result.rarity
+	end,
+	title = function(capsuleId: string): string
+		local capsule = CapsuleConfig.byId[capsuleId]
+		return capsule and capsule.name or ""
+	end,
+	banner = function(crate, big: boolean)
+		local result = crate.result
+		local _, mutation = AuraUtil.parse(result.itemId)
+		local mutationDef = mutation and MutationConfig.byName[mutation]
+		return {
+			title = string.upper(if mutation then mutation .. " " .. result.rarity else result.rarity),
+			name = AuraUtil.displayName(result.itemId),
+			sub = ("+%s $/s"):format(Format.abbreviate(AuraUtil.income(result.itemId))) .. (if result.isNew then "  NEW!" else ""),
+			accent = mutationDef and mutationDef.color or crate.color,
+			rainbow = crate.rank >= SECRET_RANK or mutation == "Rainbow",
+			offsetY = crate.info.height * 0.5 + (if big then 1.9 else 1.6),
+		}
+	end,
+	emoji = EMOJI,
+	hold = function(best: number): number
+		return if best >= MYTHIC_RANK then 1.2 else 0.8
+	end,
+}
+CrateCutscene.CRATE_KIND = CRATE_KIND
+
 ---------------------------------------------------------------- helpers
 
 local soundModule = nil
@@ -116,11 +174,6 @@ local function tween(instance: Instance, seconds: number, props, style: Enum.Eas
 	local t = TweenService:Create(instance, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), props)
 	t:Play()
 	return t
-end
-
-local function rarityColor(rarity: string): Color3
-	local info = RarityConfig[rarity]
-	return info and info.color or Color3.new(1, 1, 1)
 end
 
 local function rand(a: number, b: number): number
@@ -164,6 +217,78 @@ local function ns(a: number, b: number, c: number?): NumberSequence
 		})
 	end
 	return NumberSequence.new(a, b)
+end
+
+-- Breaks a voxel model's merged boxes into cubes of a few cells (at least
+-- two voxel cells; bigger when the model would exceed `budget` pieces).
+-- Invisible decal holders stay whole so their painted text flies too.
+-- Returns the pieces; the original boxes are destroyed.
+local function shatter(parts: { BasePart }, budget: number, unit: number): { BasePart }
+	local c0 = math.max(unit * 2, 0.5)
+	local function cells(size: Vector3, c: number): (number, number, number)
+		-- Thin rows/plates break into shorter bits so pieces stay cube-ish
+		-- (relaxed along with c when over budget).
+		local thin = math.min(size.X, size.Y, size.Z)
+		local cc = math.min(c, math.max(unit * 2, thin * 2.5) * (c / c0))
+		return math.max(1, math.ceil(size.X / cc - 0.05)), math.max(1, math.ceil(size.Y / cc - 0.05)), math.max(1, math.ceil(size.Z / cc - 0.05))
+	end
+	local c = c0
+	for _ = 1, 14 do
+		local n = 0
+		for _, p in parts do
+			if p.Transparency >= 1 then
+				n += 1
+			else
+				local nx, ny, nz = cells(p.Size, c)
+				n += nx * ny * nz
+			end
+		end
+		if n <= budget then
+			break
+		end
+		c *= 1.25
+	end
+	local out = {}
+	for _, p in parts do
+		local nx, ny, nz = cells(p.Size, c)
+		if p.Transparency >= 1 or nx * ny * nz == 1 then
+			table.insert(out, p)
+			continue
+		end
+		local piece = p.Size / Vector3.new(nx, ny, nz)
+		local half = Vector3.new(nx, ny, nz) * 0.5
+		for ix = 1, nx do
+			for iy = 1, ny do
+				for iz = 1, nz do
+					local q = Instance.new("Part")
+					q.Anchored = true
+					q.CanCollide = false
+					q.CanQuery = false
+					q.CanTouch = false
+					q.CastShadow = false
+					q.TopSurface = Enum.SurfaceType.Smooth
+					q.BottomSurface = Enum.SurfaceType.Smooth
+					q.Color = p.Color
+					q.Material = p.Material
+					q.Transparency = p.Transparency
+					q.Reflectance = p.Reflectance
+					q.Size = piece
+					q.CFrame = p.CFrame * CFrame.new((Vector3.new(ix, iy, iz) - Vector3.new(0.5, 0.5, 0.5) - half) * piece)
+					q.Parent = p.Parent
+					table.insert(out, q)
+				end
+			end
+		end
+		p:Destroy()
+	end
+	-- Still over (many tiny boxes): drop random extras, they vanish in the flash.
+	while #out > budget do
+		local i = math.random(#out)
+		out[i]:Destroy()
+		out[i] = out[#out]
+		out[#out] = nil
+	end
+	return out
 end
 
 ---------------------------------------------------------------- sim
@@ -263,6 +388,7 @@ Session.__index = Session
 -- viewCf (camera CFrame provider for rays), silent (no sounds; Edit tests)
 local function newSession(opts)
 	local self = setmetatable({}, Session)
+	self.kind = opts.kind or CRATE_KIND
 	self.folder = opts.folder
 	self.layer = opts.layer
 	self.compact = opts.compact or false
@@ -290,16 +416,17 @@ function Session:sound(name: string)
 end
 
 -- slotCf: ground point under the crate, -Z facing the camera.
-function Session:addCrate(capsuleId: string, slotCf: CFrame, result, dropHeight: number)
-	local model, info = CrateModels.build(capsuleId)
-	local rank = AuraUtil.rarityIndex(result.rarity)
+function Session:addCrate(id: string, slotCf: CFrame, result, dropHeight: number)
+	local kind = self.kind
+	local model, info = kind.build(id)
+	local rank = kind.rank(result)
 	local crate = {
 		model = model,
 		info = info,
 		slotCf = slotCf,
 		result = result,
 		rank = rank,
-		color = rarityColor(result.rarity),
+		color = rarityColor(kind.rarity(result) or "Common"),
 		mutation = result.mutation,
 		dropHeight = dropHeight,
 		dropStart = math.huge,
@@ -385,12 +512,10 @@ function Session:addPillar(ground: Vector3, color: Color3, rainbow: boolean)
 	table.insert(self.pillars, { beam = beam, rainbow = rainbow })
 end
 
--- A floating reward banner over a burst crate.
+-- A floating reward banner over a burst crate (text from kind.banner).
 function Session:addBanner(anchor: BasePart, crate, big: boolean)
-	local result = crate.result
-	local _, mutation = AuraUtil.parse(result.itemId)
-	local mutationDef = mutation and MutationConfig.byName[mutation]
-	local accent = mutationDef and mutationDef.color or crate.color
+	local spec = self.kind.banner(crate, big)
+	local accent = spec.accent or crate.color
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "RewardBanner"
 	gui.Size = if big then UDim2.fromScale(7, 3.2) else UDim2.fromScale(5, 2.4)
@@ -408,7 +533,7 @@ function Session:addBanner(anchor: BasePart, crate, big: boolean)
 		Size = UDim2.fromScale(1, 0.4),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = accent,
-		Text = string.upper(if mutation then mutation .. " " .. result.rarity else result.rarity),
+		Text = spec.title,
 		TextScaled = true,
 		Font = UITheme.Fonts.Display,
 		Parent = holder,
@@ -417,7 +542,7 @@ function Session:addBanner(anchor: BasePart, crate, big: boolean)
 	Kit.new("UIStroke", { Color = UITheme.Colors.Outline, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = banner })
 	Kit.textStroke(banner, 3)
 	Kit.new("UIPadding", { PaddingLeft = UDim.new(0.06, 0), PaddingRight = UDim.new(0.06, 0), PaddingTop = UDim.new(0.06, 0), PaddingBottom = UDim.new(0.06, 0), Parent = banner })
-	if crate.rank >= SECRET_RANK or mutation == "Rainbow" then
+	if spec.rainbow then
 		banner.BackgroundColor3 = Color3.new(1, 1, 1)
 		Kit.new("UIGradient", {
 			Name = "Rainbow",
@@ -433,7 +558,7 @@ function Session:addBanner(anchor: BasePart, crate, big: boolean)
 	local name = Kit.label({
 		Size = UDim2.fromScale(1, 0.34),
 		Position = UDim2.fromScale(0, 0.42),
-		Text = AuraUtil.displayName(result.itemId),
+		Text = spec.name,
 		TextScaled = true,
 		Parent = holder,
 	})
@@ -441,7 +566,7 @@ function Session:addBanner(anchor: BasePart, crate, big: boolean)
 	local income = Kit.label({
 		Size = UDim2.fromScale(1, 0.24),
 		Position = UDim2.fromScale(0, 0.76),
-		Text = ("+%s $/s"):format(Format.abbreviate(AuraUtil.income(result.itemId))) .. (if result.isNew then "  NEW!" else ""),
+		Text = spec.sub or "",
 		TextScaled = true,
 		TextColor3 = UITheme.Colors.Gold,
 		Parent = holder,
@@ -449,7 +574,7 @@ function Session:addBanner(anchor: BasePart, crate, big: boolean)
 	Kit.textStroke(income, 2.5)
 
 	tween(scale, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
-	tween(gui, 0.6, { StudsOffset = Vector3.new(0, crate.info.height * 0.5 + (if big then 1.9 else 1.6), 0) }, Enum.EasingStyle.Back)
+	tween(gui, 0.6, { StudsOffset = Vector3.new(0, spec.offsetY or (crate.info.height * 0.5 + 1.6), 0) }, Enum.EasingStyle.Back)
 	table.insert(self.billboards, { gui = gui, seed = crate.seed, gradient = banner:FindFirstChild("Rainbow") })
 end
 
@@ -472,10 +597,25 @@ function Session:burst(crate, opts)
 	local center = (crate.slotCf * CFrame.new(0, crate.info.height * 0.5, 0)).Position
 	local rainbow = rank >= SECRET_RANK
 
-	-- Pieces fly apart.
+	-- Pieces fly apart: the voxel boxes shatter into cubes, within a share
+	-- of the debris budget (leaving room for confetti/emoji and later crates).
+	-- Fixed share per crate, keeping ~110 bits for confetti/emoji (the best
+	-- crate's go last and must not be starved), and never past what's left.
+	local share = math.floor((MAX_BITS - 110) / math.max(1, #self.crates))
+	share = math.min(share, MAX_BITS - self.sim:count() - 60)
+	local pieceBudget = math.clamp(share, 12, if self.compact then 45 else 80)
+	if opts.skipping then
+		pieceBudget = math.floor(pieceBudget * 0.6)
+	end
+	local boxes = {}
 	for _, part in crate.model:GetDescendants() do
+		if part:IsA("BasePart") and part ~= crate.info.core then
+			table.insert(boxes, part)
+		end
+	end
+	for _, part in shatter(boxes, pieceBudget, crate.info.unit or 0.3) do
 		-- (Invisible decal holders fly too, so their painted text goes with the debris.)
-		if part:IsA("BasePart") and part ~= crate.info.core and self.sim:count() < MAX_BITS then
+		if self.sim:count() < MAX_BITS then
 			local away = part.Position - center
 			away = if away.Magnitude > 0.05 then away.Unit else Vector3.yAxis
 			-- Don't fling big chunks into the lens: damp the toward-camera part.
@@ -489,7 +629,7 @@ function Session:burst(crate, opts)
 				life = rand(1.1, 1.6),
 				fade = 0.45,
 			})
-		elseif part:IsA("BasePart") then
+		else
 			part:Destroy() -- over the debris budget: just vanish in the flash
 		end
 	end
@@ -584,6 +724,7 @@ function Session:burst(crate, opts)
 	end
 
 	-- Emoji + coins flying out.
+	local emojiList = self.kind.emoji or EMOJI
 	local emojiCount = math.floor((if isBest then 12 else 3) * budget + 0.5)
 	for _ = 1, emojiCount do
 		if self.sim:count() >= MAX_BITS then
@@ -600,7 +741,7 @@ function Session:burst(crate, opts)
 		label.BackgroundTransparency = 1
 		label.Size = UDim2.fromScale(1, 1)
 		label.TextScaled = true
-		label.Text = EMOJI[math.random(#EMOJI)]
+		label.Text = emojiList[math.random(#emojiList)]
 		label.Parent = gui
 		local dir = Vector3.new(rand(-1, 1), rand(0.8, 1.6), rand(-1, 1)).Unit
 		self.sim:add(carrier, dir * rand(14, 24), Vector3.zero, {
@@ -623,6 +764,9 @@ function Session:burst(crate, opts)
 	end
 	if rainbow then
 		self.rainbow = true
+	end
+	if self.kind.onBurst then
+		self.kind.onBurst(self, crate, fx, isBest)
 	end
 	self:addBanner(fx, crate, single)
 
@@ -676,7 +820,7 @@ function Session:step(dt: number)
 				y = math.abs(math.sin(u * math.pi * 1.5)) * 1.1 * (1 - u)
 			end
 		end
-		local amp = (k ^ 1.6) * 0.17 + c.beat * 0.06
+		local amp = ((k ^ 1.6) * 0.17 + c.beat * 0.06) * (self.kind.wobble or 1)
 		local n = now * 22 + c.seed
 		local rot = CFrame.Angles(math.noise(n, 1.3) * amp * 2, math.noise(n, 2.7) * amp, math.noise(n, 4.1) * amp * 2)
 		if k > 0.55 then
@@ -699,10 +843,35 @@ function Session:step(dt: number)
 			leak.Color = ColorSequence.new(glow)
 			leak.Transparency = NumberSequence.new(math.clamp(1 - (k * 1.1 + c.beat * 0.6), 0, 1))
 		end
+		local cracks = c.info.cracks
+		if cracks then
+			-- Eggs: crack lines light up in the rarity colour as the charge
+			-- passes each one's threshold (and flash on heart-beats).
+			for _, crack in cracks do
+				if not crack.base then
+					crack.base = crack.part.Color
+					crack.baseMaterial = crack.part.Material
+				end
+				local lit = k >= crack.at or c.beat > 0.5
+				if lit ~= crack.lit then
+					crack.lit = lit
+					crack.part.Material = if lit then Enum.Material.Neon else crack.baseMaterial
+					if not lit then
+						crack.part.Color = crack.base
+					end
+				end
+				if lit then
+					crack.part.Color = c.color:Lerp(Color3.new(1, 1, 1), 0.1 + c.beat * 0.4)
+				end
+			end
+		end
 		c.beat = math.max(0, c.beat - dt * 3)
 	end
 
 	self.sim:step(dt)
+	if self.kind.onStep then
+		self.kind.onStep(self, dt)
+	end
 
 	-- Rays: grow out, then slowly turn in the camera's plane.
 	if #self.rays > 0 then
@@ -831,6 +1000,10 @@ function CrateCutscene.isActive(): boolean
 end
 
 function CrateCutscene.start(capsuleId: string, results, ctx)
+	return CrateCutscene.startKind(CRATE_KIND, capsuleId, results, ctx)
+end
+
+function CrateCutscene.startKind(kind, capsuleId: string, results, ctx)
 	if active or type(results) ~= "table" or #results == 0 then
 		return nil
 	end
@@ -866,8 +1039,9 @@ function CrateCutscene.start(capsuleId: string, results, ctx)
 
 	local metrics = Layout.get()
 	local folder = Instance.new("Folder")
-	folder.Name = "CrateCutscene"
+	folder.Name = kind.name or "CrateCutscene"
 	local self = newSession({
+		kind = kind,
 		folder = folder,
 		layer = ctx.layer,
 		compact = (metrics and metrics.compact) or false,
@@ -1027,13 +1201,12 @@ function Session:_run()
 		return not self.dead
 	end
 
-	local capsule = CapsuleConfig.byId[self.capsuleId]
 	local crates = self.crates
 	local best = 1
 	for _, c in crates do
 		best = math.max(best, c.rank)
 	end
-	hint(capsule and capsule.name or "")
+	hint(self.kind.title and self.kind.title(self.capsuleId) or "")
 
 	-- 1. Drop: staggered slams.
 	self:sound("open")
@@ -1136,7 +1309,7 @@ function Session:_run()
 	cam.targetLook = stage.lookAt
 	cam.speed = 1
 	cam.targetPos = stage.lookAt + (stage.camPos - stage.lookAt) * 1.05
-	wait(if best >= MYTHIC_RANK then 1.2 else 0.8)
+	wait(if self.kind.hold then self.kind.hold(best) else (if best >= MYTHIC_RANK then 1.2 else 0.8))
 end
 
 function Session:finish()
@@ -1186,8 +1359,9 @@ end
 
 -- For Edit-mode previews: a session with no camera/player takeover. Build
 -- crates with session:addCrate, then drive session:step / session:burst.
-function CrateCutscene._debugSession(folder: Instance, viewCf: CFrame)
-	return newSession({ folder = folder, viewCf = viewCf, silent = true })
+-- `kind` defaults to the crate kind (EggCutscene._debugSession passes eggs).
+function CrateCutscene._debugSession(folder: Instance, viewCf: CFrame, kind)
+	return newSession({ folder = folder, viewCf = viewCf, silent = true, kind = kind })
 end
 
 return CrateCutscene

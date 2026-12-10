@@ -10,13 +10,21 @@
 --
 -- With PetConfig modelId set, the uploaded model replaces the procedural
 -- one once InsertService:LoadAsset succeeds; until then (or on failure)
--- the chunky primitive version is used: a round mochi body with eyes,
--- blush and per-species ears, beaks, tails and drip, plus a rarity glow.
+-- the procedural voxel version is used (shared/Voxel): a chibi big-head
+-- creature on a 0.2-stud grid (x rarity size) with per-species ears,
+-- snouts, beaks, tails and drip, greedy-merged into <= 60 parts, plus a
+-- rarity glow.
+--
+-- Grid layout (cells, front is -Z): feet y=0, body y=1..3, head y=3..9
+-- (x -5..5, z -4..3, face plane z=-4 spanning x -4..4, y 4..8), so a
+-- Common pet's head top sits at 2 studs (BASE_HEIGHT). Accessories go
+-- above y=9, in front of z=-4 or behind z=3.
 
 local InsertService = game:GetService("InsertService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ZFight = require(game:GetService("ReplicatedStorage").Shared.ZFight)
+local Voxel = require(ReplicatedStorage.Shared.Voxel)
 local PetConfig = require(ReplicatedStorage.Shared.Config.PetConfig)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
@@ -24,30 +32,33 @@ local PetModels = {}
 
 local FOLDER_NAME = "PetTemplates"
 local BASE_HEIGHT = 2 -- studs, before PetConfig.SIZE[rarity]
+local CELL = 0.2 -- studs per voxel at size 1
 
 local C = Color3.fromRGB
 local BLACK = C(25, 20, 30)
 local WHITE = C(250, 250, 255)
 local BLUSH = C(255, 140, 170)
 local GOLD = C(255, 205, 60)
-
--- Body ellipsoid (unscaled): centre and radii.
-local CENTER = Vector3.new(0, 0.95, 0)
-local RADII = Vector3.new(1, 0.92, 0.95)
+local NEON = Enum.Material.Neon
+local METAL = Enum.Material.Metal
 
 type Spec = {
 	body: Color3,
 	belly: Color3?,
 	feet: Color3?,
-	eyes: string?, -- "normal" | "blank" | "bulge" | "glow" | "none"
+	eyes: string?, -- "normal" | "blank" | "bulge" | "glow" | "ringed" | "none"
 	blush: boolean?,
 	mouth: boolean?,
 	ears: string?, -- "round" | "pointy" | "floppy" | "tiny"
 	earColor: Color3?,
+	earFront: boolean?, -- ears sit at the head's front edge (lion: in front of the mane)
 	beak: Color3?,
 	wideBeak: boolean?,
 	snout: Color3?,
-	tail: string?, -- "thin" | "ringed" | "curly" | "stub" | "cat" | "lion" | "flat"
+	bigSnout: boolean?,
+	facePatch: boolean?, -- belly colour also covers the face (penguin)
+	longBody: boolean?, -- seal: body stretches back
+	tail: string?, -- "thin" | "ringed" | "curly" | "stub" | "cat" | "lion" | "fin" | "fluke"
 	tailColor: Color3?,
 	flippers: boolean?,
 	float: boolean?,
@@ -55,411 +66,546 @@ type Spec = {
 }
 
 local SPECS: { [string]: Spec } = {
-	npc_penguin = { body = C(45, 50, 75), belly = WHITE, feet = C(255, 150, 40), eyes = "blank", beak = C(255, 160, 40), flippers = true, blush = true, extras = { "npcTag" } },
+	npc_penguin = { body = C(45, 50, 75), belly = WHITE, facePatch = true, feet = C(255, 150, 40), eyes = "blank", beak = C(255, 160, 40), flippers = true, blush = true, extras = { "npcTag" } },
 	delulu_duck = { body = C(255, 225, 70), feet = C(255, 140, 40), beak = C(255, 140, 40), wideBeak = true, blush = true, tail = "stub", extras = { "heart" } },
 	ohio_frog = { body = C(110, 200, 90), belly = C(200, 240, 160), eyes = "bulge", mouth = true, blush = true, extras = { "cone" } },
 	gym_rat = { body = C(160, 160, 175), belly = C(215, 215, 225), ears = "round", earColor = C(255, 170, 190), snout = C(215, 215, 225), tail = "thin", tailColor = C(255, 170, 190), blush = true, extras = { "headband", "dumbbell" } },
-	mewing_cat = { body = C(255, 160, 70), belly = C(255, 235, 210), ears = "pointy", earColor = C(255, 190, 200), tail = "cat", blush = true, mouth = true, extras = { "jawline" } },
+	mewing_cat = { body = C(255, 160, 70), belly = C(255, 235, 210), ears = "pointy", earColor = C(255, 190, 200), tail = "cat", blush = true, mouth = true, extras = { "tabby", "jawline" } },
 	glazed_donut_dog = { body = C(230, 185, 130), belly = C(255, 240, 220), ears = "floppy", earColor = C(150, 100, 70), snout = C(255, 240, 220), tail = "stub", blush = true, extras = { "donut" } },
-	rizz_raccoon = { body = C(140, 140, 150), belly = C(220, 220, 225), ears = "pointy", earColor = C(60, 55, 65), snout = C(230, 230, 235), tail = "ringed", blush = true, extras = { "mask", "chain", "rose" } },
+	rizz_raccoon = { body = C(140, 140, 150), belly = C(220, 220, 225), eyes = "ringed", ears = "pointy", earColor = C(60, 55, 65), snout = C(230, 230, 235), tail = "ringed", blush = true, extras = { "mask", "chain", "rose" } },
 	goated_goat = { body = C(245, 242, 235), feet = C(120, 95, 80), ears = "floppy", earColor = C(230, 215, 200), snout = C(255, 220, 220), blush = true, tail = "stub", extras = { "horns", "beard", "chain" } },
-	sigma_seal = { body = C(120, 140, 165), belly = C(190, 205, 220), flippers = true, snout = C(190, 205, 220), eyes = "none", tail = "flat", extras = { "shades", "whiskers" } },
-	aura_axolotl = { body = C(255, 160, 200), belly = C(255, 210, 230), blush = true, mouth = true, tail = "flat", float = true, extras = { "gills", "halo" } },
-	chad_capybara = { body = C(165, 115, 75), belly = C(195, 150, 105), ears = "tiny", earColor = C(120, 80, 55), snout = C(120, 80, 55), blush = true, extras = { "orange", "chain", "shades" } },
+	sigma_seal = { body = C(120, 140, 165), belly = C(190, 205, 220), flippers = true, longBody = true, snout = C(190, 205, 220), eyes = "none", tail = "fluke", extras = { "shades", "whiskers" } },
+	aura_axolotl = { body = C(255, 160, 200), belly = C(255, 210, 230), blush = true, mouth = true, tail = "fin", float = true, extras = { "gills", "halo" } },
+	chad_capybara = { body = C(165, 115, 75), belly = C(195, 150, 105), eyes = "none", ears = "tiny", earColor = C(120, 80, 55), snout = C(120, 80, 55), bigSnout = true, blush = true, extras = { "orange", "chain", "shades" } },
 	final_boss_pug = { body = C(225, 195, 150), ears = "floppy", earColor = BLACK, snout = C(55, 45, 50), eyes = "glow", tail = "curly", extras = { "cape", "devilHorns" } },
-	mogfather_lion = { body = C(255, 200, 80), belly = C(255, 235, 170), ears = "round", earColor = C(200, 120, 40), snout = C(255, 235, 170), tail = "lion", tailColor = C(190, 100, 30), extras = { "mane", "crown", "shades", "chain" } },
+	mogfather_lion = { body = C(255, 200, 80), belly = C(255, 235, 170), eyes = "none", ears = "round", earFront = true, earColor = C(200, 120, 40), snout = C(255, 235, 170), tail = "lion", tailColor = C(190, 100, 30), extras = { "mane", "crown", "shades", "chain" } },
 }
 
 --------------------------------------------------------------------------
--- Part helpers (unscaled, model space; Root sits at the origin)
+-- Voxel helpers (cell space; x = 0 is the centre line, front is -Z)
 --------------------------------------------------------------------------
 
-type Ctx = { model: Model, parts: { BasePart } }
-
-local function newPart(ctx: Ctx, className: string, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): BasePart
-	local p = Instance.new(className) :: BasePart
-	p.Name = name
-	p.Size = size
-	p.CFrame = cframe
-	p.Color = color
-	p.Material = material or Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Anchored = false
-	p.CanCollide = false
-	p.CanTouch = false
-	p.CanQuery = false
-	p.Massless = true
-	p.CastShadow = false
-	p.Parent = ctx.model
-	table.insert(ctx.parts, p)
-	return p
-end
-
--- Ellipsoid: a Part with a Sphere SpecialMesh fills its (non-uniform) size.
-local function blob(ctx: Ctx, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): BasePart
-	local p = newPart(ctx, "Part", name, size, cframe, color, material)
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.Sphere
-	mesh.Parent = p
-	return p
-end
-
-local function block(ctx: Ctx, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): BasePart
-	return newPart(ctx, "Part", name, size, cframe, color, material)
-end
-
--- Vertical disc / short column (cylinder axis turned to world Y).
-local function disc(ctx: Ctx, name: string, height: number, diameter: number, cframe: CFrame, color: Color3, material: Enum.Material?): BasePart
-	local p = newPart(ctx, "Part", name, Vector3.new(height, diameter, diameter), cframe * CFrame.Angles(0, 0, math.rad(90)), color, material)
-	;(p :: Part).Shape = Enum.PartType.Cylinder
-	return p
-end
-
--- Cylinder rod from a to b.
-local function rod(ctx: Ctx, name: string, a: Vector3, b: Vector3, thickness: number, color: Color3, material: Enum.Material?): BasePart
-	local length = (b - a).Magnitude
-	local p = newPart(ctx, "Part", name, Vector3.new(length, thickness, thickness), CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.rad(90), 0), color, material)
-	;(p :: Part).Shape = Enum.PartType.Cylinder
-	return p
-end
-
--- A point on the body surface: az = degrees right of front (-Z), el =
--- degrees up. lift pushes it outward. The CFrame's -Z faces outward.
-local function surf(az: number, el: number, lift: number?): CFrame
-	local a, e = math.rad(az), math.rad(el)
-	local d = Vector3.new(math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e))
-	local p = CENTER + d * RADII + d * (lift or 0)
-	return CFrame.lookAt(p, p + d)
-end
+type Grid = typeof(Voxel.grid())
+type Ctx = { g: Grid, pal: { [string]: any }, spec: Spec }
 
 local function darker(color: Color3, amount: number): Color3
 	return color:Lerp(Color3.new(0, 0, 0), amount)
 end
 
+-- Box with all 12 edges bevelled by one cell: reads round, merges cheaply.
+local function rbox(g: Grid, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, v: string)
+	g:box(x0 + 1, y0, z0 + 1, x1 - 1, y1, z1 - 1, v)
+	g:box(x0, y0 + 1, z0 + 1, x1, y1 - 1, z1 - 1, v)
+	g:box(x0 + 1, y0 + 1, z0, x1 - 1, y1 - 1, z1, v)
+end
+
+-- Run fn for the left (-1) and right (+1) side.
+local function sides(fn: (number) -> ())
+	fn(-1)
+	fn(1)
+end
+
+-- x range mirrored to one side: (s, a, b) -> s*a, s*b
+local function sbox(g: Grid, s: number, xa: number, y0: number, z0: number, xb: number, y1: number, z1: number, v: string?)
+	g:box(s * xa, y0, z0, s * xb, y1, z1, v)
+end
+
 --------------------------------------------------------------------------
--- Features
+-- Body + features
 --------------------------------------------------------------------------
 
-local function addEyes(ctx: Ctx, spec: Spec)
+local FZ = -4 -- face plane
+
+local function addBody(ctx: Ctx)
+	local g, spec = ctx.g, ctx.spec
+	ctx.pal.Body = spec.body
+	ctx.pal.Foot = spec.feet or darker(spec.body, 0.15)
+	-- Feet poke out in front of the body.
+	sides(function(s)
+		sbox(g, s, 1, 0, -3, 2, 0, -1, "Foot")
+	end)
+	if spec.longBody then
+		rbox(g, -3, 1, -2, 3, 4, 6, "Body")
+	else
+		rbox(g, -3, 1, -2, 3, 3, 3, "Body")
+	end
+	rbox(g, -5, 3, -4, 5, 9, 3, "Body")
+	if spec.belly then
+		ctx.pal.Belly = spec.belly
+		g:box(-2, 1, -2, 2, 2, -2, "Belly")
+		if spec.facePatch then
+			g:box(-3, 4, FZ, 3, 7, FZ, "Belly")
+			g:box(-2, 8, FZ, 2, 8, FZ, "Belly")
+		end
+	end
+end
+
+local function addEyes(ctx: Ctx)
+	local g, spec, pal = ctx.g, ctx.spec, ctx.pal
 	local style = spec.eyes or "normal"
 	if style == "none" then
 		return
 	end
-	for _, side in { -1, 1 } do
+	pal.Eye = BLACK
+	pal.Shine = { color = WHITE, material = NEON, jitter = 0 }
+	sides(function(s)
 		if style == "bulge" then
-			local base = CFrame.new(side * 0.42, 1.78, -0.25)
-			blob(ctx, "EyeBall", Vector3.new(0.62, 0.62, 0.62), base, WHITE)
-			blob(ctx, "Pupil", Vector3.new(0.3, 0.34, 0.16), base * CFrame.new(0, 0, -0.27), BLACK)
-			blob(ctx, "Shine", Vector3.new(0.1, 0.1, 0.06), base * CFrame.new(side * -0.06, 0.08, -0.35), WHITE)
+			-- Frog: eyeballs on top of the head.
+			pal.EyeBall = WHITE
+			sbox(g, s, 2, 9, -4, 4, 11, -2, "EyeBall")
+			g:clear(s * 4, 11, -4)
+			g:clear(s * 4, 11, -2)
+			sbox(g, s, 2, 9, -4, 3, 10, -4, "Eye")
+			g:set(s * 2, 10, -4, "Shine")
 		elseif style == "glow" then
-			local cf = surf(side * 24, 14, 0.02)
-			local eye = blob(ctx, "Eye", Vector3.new(0.36, 0.24, 0.14), cf * CFrame.Angles(0, 0, math.rad(side * -18)), C(255, 40, 40), Enum.Material.Neon)
-			local light = Instance.new("PointLight")
-			light.Color = C(255, 40, 40)
-			light.Range = 4
-			light.Brightness = 1.5
-			light.Parent = eye
+			-- Angry red glare (slants down toward the nose).
+			pal.Eye = { color = C(255, 40, 40), material = NEON, jitter = 0 }
+			sbox(g, s, 2, 6, FZ, 3, 6, FZ, "Eye")
+			g:set(s * 3, 7, FZ, "Eye")
+			pal.Brow = BLACK
+			g:set(s * 2, 7, FZ, "Brow")
+			g:set(s * 3, 8, FZ, "Brow")
 		elseif style == "blank" then
-			blob(ctx, "Eye", Vector3.new(0.18, 0.2, 0.1), surf(side * 22, 14, 0.01), BLACK)
+			g:box(s * 2, 6, FZ, s * 2, 7, FZ, "Eye")
+		elseif style == "ringed" then
+			-- White eyes so they read inside the raccoon mask.
+			pal.EyeWhite = WHITE
+			sbox(g, s, 2, 5, FZ, 3, 7, FZ, "EyeWhite")
+			sbox(g, s, 2, 5, FZ, 2, 6, FZ, "Eye")
 		else
-			local cf = surf(side * 24, 14, 0.01)
-			blob(ctx, "Eye", Vector3.new(0.3, 0.42, 0.16), cf, BLACK)
-			blob(ctx, "Shine", Vector3.new(0.12, 0.12, 0.06), cf * CFrame.new(side * -0.05, 0.09, -0.06), WHITE)
+			sbox(g, s, 2, 5, FZ, 3, 7, FZ, "Eye")
+			g:set(s * 3, 7, FZ, "Shine")
 		end
-	end
+	end)
 end
 
-local function addFace(ctx: Ctx, spec: Spec)
-	if spec.belly then
-		blob(ctx, "Belly", Vector3.new(1.35, 1.15, 0.5), surf(0, -18, -0.2), spec.belly)
-	end
-	addEyes(ctx, spec)
+local function addFace(ctx: Ctx)
+	local g, spec, pal = ctx.g, ctx.spec, ctx.pal
+	addEyes(ctx)
 	if spec.blush then
-		for _, side in { -1, 1 } do
-			blob(ctx, "Blush", Vector3.new(0.3, 0.14, 0.08), surf(side * 46, -2, 0.01), BLUSH, Enum.Material.SmoothPlastic)
-		end
+		pal.Blush = BLUSH
+		sides(function(s)
+			sbox(g, s, 3, 4, FZ, 4, 4, FZ, "Blush")
+		end)
 	end
 	if spec.beak then
-		local size = if spec.wideBeak then Vector3.new(0.72, 0.2, 0.55) else Vector3.new(0.42, 0.24, 0.42)
-		blob(ctx, "Beak", size, surf(0, 0, -0.06), spec.beak)
+		pal.Beak = spec.beak
+		if spec.wideBeak then
+			g:box(-2, 4, -5, 2, 5, -5, "Beak")
+			g:box(-2, 4, -7, 2, 4, -6, "Beak")
+		else
+			g:box(-1, 4, -5, 1, 5, -5, "Beak")
+			g:box(-1, 4, -6, 1, 4, -6, "Beak")
+		end
 	end
 	if spec.snout then
-		local snout = surf(0, -6, -0.1)
-		blob(ctx, "Snout", Vector3.new(0.72, 0.44, 0.42), snout, spec.snout)
-		blob(ctx, "Nose", Vector3.new(0.24, 0.14, 0.12), surf(0, 3, 0.08), BLACK)
-	end
-	if spec.mouth then
-		blob(ctx, "Mouth", Vector3.new(0.24, 0.08, 0.06), surf(0, -10, 0.01), BLACK)
-	end
-	-- Little feet.
-	local feet = spec.feet or darker(spec.body, 0.12)
-	for _, side in { -1, 1 } do
-		blob(ctx, "Foot", Vector3.new(0.52, 0.3, 0.62), CFrame.new(side * 0.46, 0.13, -0.32), feet)
-	end
-end
-
--- Triangular ear from two back-to-back wedges, tilted outward.
-local function pointyEar(ctx: Ctx, base: CFrame, color: Color3, inner: Color3)
-	local h, d, t = 0.62, 0.62, 0.16
-	for _, flip in { 0, 180 } do
-		local cf = base * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, math.rad(90 + flip), 0) * CFrame.new(0, 0, -d / 4)
-		newPart(ctx, "WedgePart", "Ear", Vector3.new(t, h, d / 2), cf, color)
-	end
-	for _, flip in { 0, 180 } do
-		local cf = base * CFrame.new(0, h * 0.4, -0.06) * CFrame.Angles(0, math.rad(90 + flip), 0) * CFrame.new(0, 0, -d / 8)
-		newPart(ctx, "WedgePart", "EarInner", Vector3.new(0.05, h * 0.55, d / 4), cf, inner)
+		pal.Snout = spec.snout
+		pal.Nose = BLACK
+		if spec.bigSnout then
+			g:box(-3, 3, -6, 3, 5, -5, "Snout")
+			g:set(-1, 5, -6, "Nose")
+			g:set(1, 5, -6, "Nose")
+		else
+			g:box(-2, 4, -5, 2, 5, -5, "Snout")
+			-- Little upside-down triangle nose.
+			g:box(-1, 5, -5, 1, 5, -5, "Nose")
+			g:set(0, 4, -5, "Nose")
+		end
+	elseif spec.mouth then
+		pal.Mouth = BLACK
+		g:set(-1, 5, FZ, "Mouth")
+		g:set(0, 4, FZ, "Mouth")
+		g:set(1, 5, FZ, "Mouth")
 	end
 end
 
-local function addEars(ctx: Ctx, spec: Spec)
+local function addEars(ctx: Ctx)
+	local g, spec, pal = ctx.g, ctx.spec, ctx.pal
 	local style = spec.ears
 	if not style then
 		return
 	end
-	local earColor = spec.earColor or darker(spec.body, 0.2)
-	for _, side in { -1, 1 } do
+	pal.Ear = darker(spec.body, 0.08)
+	pal.EarInner = spec.earColor or darker(spec.body, 0.2)
+	local z0 = if spec.earFront then -4 else 0
+	sides(function(s)
 		if style == "round" then
-			local cf = CFrame.new(side * 0.58, 1.68, 0.05) * CFrame.Angles(0, 0, math.rad(side * -20))
-			blob(ctx, "Ear", Vector3.new(0.62, 0.62, 0.22), cf, darker(spec.body, 0.08))
-			blob(ctx, "EarInner", Vector3.new(0.4, 0.4, 0.1), cf * CFrame.new(0, 0, -0.08), earColor)
+			-- Rounded plate with the inner ear standing one cell proud.
+			sbox(g, s, 3, 10, z0 + 1, 5, 11, z0 + 1, "Ear")
+			g:set(s * 4, 12, z0 + 1, "Ear")
+			g:box(s * 4, 10, z0, s * 4, 11, z0, "EarInner")
 		elseif style == "pointy" then
-			pointyEar(ctx, CFrame.new(side * 0.5, 1.5, 0.05) * CFrame.Angles(0, 0, math.rad(side * -18)), spec.body, earColor)
+			sbox(g, s, 2, 10, z0, 4, 10, z0 + 1, "Ear")
+			sbox(g, s, 3, 11, z0, 4, 11, z0 + 1, "Ear")
+			sbox(g, s, 4, 12, z0, 4, 12, z0 + 1, "Ear")
+			g:box(s * 3, 10, z0, s * 3, 11, z0, "EarInner")
 		elseif style == "floppy" then
-			blob(ctx, "Ear", Vector3.new(0.32, 0.78, 0.5), CFrame.new(side * 0.95, 1.3, 0.05) * CFrame.Angles(0, 0, math.rad(side * 28)), earColor)
+			pal.Ear = pal.EarInner
+			sbox(g, s, 5, 9, -2, 6, 9, 0, "Ear")
+			sbox(g, s, 6, 4, -2, 6, 8, 0, "Ear")
+			g:clear(s * 6, 4, -2)
+			g:clear(s * 6, 4, 0)
 		elseif style == "tiny" then
-			blob(ctx, "Ear", Vector3.new(0.3, 0.26, 0.2), CFrame.new(side * 0.5, 1.8, 0.12), earColor)
+			pal.Ear = pal.EarInner
+			sbox(g, s, 3, 10, 0, 4, 10, 1, "Ear")
 		end
-	end
+	end)
 end
 
-local function addTail(ctx: Ctx, spec: Spec)
+local function addTail(ctx: Ctx)
+	local g, spec, pal = ctx.g, ctx.spec, ctx.pal
 	local style = spec.tail
-	local color = spec.tailColor or darker(spec.body, 0.1)
+	if not style then
+		return
+	end
+	pal.Tail = spec.tailColor or darker(spec.body, 0.1)
+	local function path(cells: { { number } }, key: string)
+		for _, c in cells do
+			g:set(c[1], c[2], c[3], key)
+		end
+	end
 	if style == "thin" then
-		rod(ctx, "Tail", Vector3.new(0, 0.45, 0.85), Vector3.new(0.15, 0.75, 1.75), 0.12, color)
-		rod(ctx, "Tail", Vector3.new(0.15, 0.75, 1.75), Vector3.new(0.35, 1.35, 1.95), 0.11, color)
+		path({ { 0, 2, 4 }, { 0, 2, 5 }, { 0, 3, 6 }, { 0, 4, 6 }, { 0, 5, 7 }, { 0, 6, 7 }, { 0, 7, 7 }, { 0, 8, 6 } }, "Tail")
 	elseif style == "ringed" then
-		for i = 0, 4 do
-			local t = i / 4
-			local pos = Vector3.new(0, 0.5 + t * 1.1, 0.95 + math.sin(t * math.pi * 0.8) * 0.6)
-			blob(ctx, "Tail", Vector3.new(0.5, 0.42, 0.5) * (1 - t * 0.2), CFrame.new(pos), if i % 2 == 0 then C(60, 55, 65) else C(200, 200, 205))
+		pal.Tail = C(60, 55, 65)
+		pal.TailLight = C(200, 200, 205)
+		for i = 0, 3 do
+			g:box(-1, 2 + 2 * i, 4 + i, 1, 3 + 2 * i, 5 + i, if i % 2 == 0 then "Tail" else "TailLight")
 		end
 	elseif style == "curly" then
-		blob(ctx, "Tail", Vector3.new(0.42, 0.42, 0.42), CFrame.new(0, 1.15, 0.95), color)
+		g:box(-1, 3, 4, 1, 5, 4, "Tail")
+		pal.TailDark = darker(pal.Tail, 0.2)
+		g:set(0, 4, 4, "TailDark")
+		g:set(0, 6, 4, "Tail")
 	elseif style == "stub" then
-		blob(ctx, "Tail", Vector3.new(0.4, 0.34, 0.34), CFrame.new(0, 0.75, 0.98), color)
+		g:box(-1, 2, 4, 1, 3, 4, "Tail")
+		g:set(0, 3, 5, "Tail")
 	elseif style == "cat" then
-		rod(ctx, "Tail", Vector3.new(0, 0.4, 0.85), Vector3.new(0.25, 1.25, 1.35), 0.2, color)
-		blob(ctx, "TailTip", Vector3.new(0.26, 0.26, 0.26), CFrame.new(0.27, 1.32, 1.37), darker(color, 0.1))
+		path({ { 0, 2, 4 }, { 0, 2, 5 }, { 0, 3, 6 }, { 0, 4, 6 }, { 0, 5, 6 }, { 0, 6, 6 }, { 0, 7, 6 } }, "Tail")
+		pal.TailTip = darker(pal.Tail, 0.2)
+		g:box(0, 8, 5, 0, 8, 6, "TailTip")
 	elseif style == "lion" then
-		rod(ctx, "Tail", Vector3.new(0, 0.45, 0.85), Vector3.new(0.3, 1.2, 1.5), 0.14, spec.body)
-		blob(ctx, "TailTuft", Vector3.new(0.38, 0.38, 0.38), CFrame.new(0.32, 1.27, 1.53), color)
-	elseif style == "flat" then
-		blob(ctx, "Tail", Vector3.new(0.22, 0.62, 1.0), CFrame.new(0, 0.55, 1.15) * CFrame.Angles(math.rad(-20), 0, 0), darker(spec.body, 0.06))
+		pal.Tail = spec.body
+		pal.TailTuft = spec.tailColor or darker(spec.body, 0.3)
+		path({ { 0, 1, 4 }, { 0, 1, 5 }, { 0, 2, 6 }, { 0, 3, 6 }, { 0, 4, 7 }, { 0, 5, 7 } }, "Tail")
+		g:box(-1, 6, 7, 1, 7, 8, "TailTuft")
+	elseif style == "fin" then
+		-- Axolotl: tall flat fin.
+		pal.Tail = darker(spec.body, 0.06)
+		g:box(0, 1, 4, 0, 4, 7, "Tail")
+		g:clear(0, 4, 7)
+		g:clear(0, 1, 7)
+	elseif style == "fluke" then
+		-- Seal: flat flippers at the back of the long body.
+		pal.Tail = darker(spec.body, 0.1)
+		g:box(-1, 1, 7, 1, 2, 7, "Tail")
+		g:box(-3, 1, 8, 3, 1, 9, "Tail")
+		g:clear(0, 1, 9)
 	end
 end
 
-local function addFlippers(ctx: Ctx, spec: Spec)
+local function addFlippers(ctx: Ctx)
+	local g, spec, pal = ctx.g, ctx.spec, ctx.pal
 	if not spec.flippers then
 		return
 	end
-	for _, side in { -1, 1 } do
-		blob(ctx, "Flipper", Vector3.new(0.24, 0.72, 0.45), CFrame.new(side * 1.0, 0.72, -0.05) * CFrame.Angles(0, 0, math.rad(side * 32)), darker(spec.body, 0.1))
-	end
+	pal.Flipper = darker(spec.body, 0.12)
+	sides(function(s)
+		sbox(g, s, 4, 2, -1, 4, 3, 1, "Flipper")
+		sbox(g, s, 5, 1, -1, 5, 2, 1, "Flipper")
+	end)
 end
 
-local EXTRAS: { [string]: (Ctx, Spec) -> () } = {}
+--------------------------------------------------------------------------
+-- Extras (accessories)
+--------------------------------------------------------------------------
 
-EXTRAS.npcTag = function(ctx)
-	-- The NPC's one line of dialogue.
-	local anchor = block(ctx, "NpcTag", Vector3.new(0.1, 0.1, 0.1), CFrame.new(0, 2.3, 0), WHITE)
-	anchor.Transparency = 1
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromScale(1.6, 0.8)
-	gui.LightInfluence = 0
-	gui.MaxDistance = 60
-	gui.Parent = anchor
-	local label = Instance.new("TextLabel")
-	label.BackgroundTransparency = 1
-	label.Size = UDim2.fromScale(1, 1)
-	label.Text = "hi"
-	label.TextScaled = true
-	label.Font = Enum.Font.FredokaOne
-	label.TextColor3 = WHITE
-	label.TextStrokeTransparency = 0
-	label.Parent = gui
-end
+local EXTRAS: { [string]: (Ctx) -> () } = {}
 
 EXTRAS.heart = function(ctx)
-	local base = CFrame.new(0, 2.35, 0)
-	local pink = C(255, 90, 150)
-	blob(ctx, "Heart", Vector3.new(0.34, 0.34, 0.2), base * CFrame.new(-0.13, 0.08, 0), pink, Enum.Material.Neon)
-	blob(ctx, "Heart", Vector3.new(0.34, 0.34, 0.2), base * CFrame.new(0.13, 0.08, 0), pink, Enum.Material.Neon)
-	block(ctx, "Heart", Vector3.new(0.3, 0.3, 0.16), base * CFrame.new(0, -0.06, 0) * CFrame.Angles(0, 0, math.rad(45)), pink, Enum.Material.Neon)
+	ctx.pal.Heart = C(255, 70, 140)
+	ctx.pal.Shine = { color = WHITE, material = NEON, jitter = 0 }
+	ctx.g:layers(11, {
+		{ "..x.." },
+		{ ".xxx." },
+		{ "xxxxx" },
+		{ ".x.x." },
+	}, { x = "Heart" }, -2, 0)
+	ctx.g:set(-1, 13, 0, "Shine")
 end
 
 EXTRAS.cone = function(ctx)
-	local orange = C(255, 120, 30)
-	block(ctx, "ConeBase", Vector3.new(0.7, 0.08, 0.7), CFrame.new(0.15, 1.83, 0.15) * CFrame.Angles(0, 0, math.rad(-10)), orange)
-	local tilt = CFrame.new(0.15, 1.83, 0.15) * CFrame.Angles(0, 0, math.rad(-10))
-	disc(ctx, "Cone", 0.18, 0.5, tilt * CFrame.new(0, 0.13, 0), orange)
-	disc(ctx, "ConeStripe", 0.12, 0.38, tilt * CFrame.new(0, 0.28, 0), WHITE)
-	disc(ctx, "Cone", 0.16, 0.26, tilt * CFrame.new(0, 0.42, 0), orange)
-	disc(ctx, "Cone", 0.12, 0.14, tilt * CFrame.new(0, 0.56, 0), orange)
+	local g, pal = ctx.g, ctx.pal
+	pal.Cone = C(255, 120, 30)
+	pal.ConeStripe = WHITE
+	g:box(-2, 10, -1, 2, 10, 3, "Cone")
+	g:box(-1, 11, 0, 1, 11, 2, "Cone")
+	g:box(-1, 12, 0, 1, 12, 2, "ConeStripe")
+	g:box(0, 13, 1, 0, 14, 1, "Cone")
 end
 
 EXTRAS.headband = function(ctx)
-	disc(ctx, "Headband", 0.22, 1.8, CFrame.new(0, 1.42, 0), C(230, 40, 50))
-	disc(ctx, "HeadbandStripe", 0.06, 1.82, CFrame.new(0, 1.42, 0), WHITE)
-	block(ctx, "HeadbandTie", Vector3.new(0.12, 0.16, 0.5), CFrame.new(0.2, 1.38, 0.98) * CFrame.Angles(math.rad(30), math.rad(20), 0), C(230, 40, 50))
-	block(ctx, "HeadbandTie", Vector3.new(0.12, 0.16, 0.45), CFrame.new(-0.15, 1.3, 0.98) * CFrame.Angles(math.rad(50), math.rad(-25), 0), C(230, 40, 50))
+	local g, pal = ctx.g, ctx.pal
+	pal.Headband = C(230, 40, 50)
+	-- A ring one cell outside the head (corners stay so it reads as a band).
+	for x = -5, 5 do
+		g:set(x, 8, -5, "Headband")
+		g:set(x, 8, 4, "Headband")
+	end
+	for z = -4, 3 do
+		g:set(-6, 8, z, "Headband")
+		g:set(6, 8, z, "Headband")
+	end
+	-- Tie ends flapping behind.
+	g:box(1, 7, 5, 1, 8, 5, "Headband")
+	g:box(2, 6, 6, 2, 7, 6, "Headband")
+	g:box(-1, 7, 5, -1, 7, 6, "Headband")
 end
 
 EXTRAS.dumbbell = function(ctx)
-	local a, b = Vector3.new(1.0, 0.75, -0.45), Vector3.new(1.0, 0.75, 0.25)
-	rod(ctx, "DumbbellBar", a, b, 0.1, C(170, 170, 180), Enum.Material.Metal)
-	for _, p in { a, b } do
-		local cf = CFrame.lookAt(p, p + (b - a)) * CFrame.Angles(0, math.rad(90), 0)
-		local plate = newPart(ctx, "Part", "DumbbellPlate", Vector3.new(0.14, 0.42, 0.42), cf, C(40, 40, 50), Enum.Material.Metal)
-		;(plate :: Part).Shape = Enum.PartType.Cylinder
+	local g, pal = ctx.g, ctx.pal
+	pal.DumbbellBar = { color = C(170, 170, 180), material = METAL }
+	pal.DumbbellPlate = { color = C(40, 40, 50), material = METAL }
+	g:set(4, 2, -1, "Body") -- little arm
+	g:box(5, 2, -4, 5, 2, 2, "DumbbellBar")
+	g:box(4, 1, -5, 6, 3, -4, "DumbbellPlate")
+	g:box(4, 1, 2, 6, 3, 3, "DumbbellPlate")
+end
+
+EXTRAS.tabby = function(ctx)
+	ctx.pal.Stripe = darker(ctx.spec.body, 0.25)
+	for _, x in { -2, 0, 2 } do
+		ctx.g:box(x, 9, -3, x, 9, 1, "Stripe")
 	end
 end
 
-EXTRAS.jawline = function(ctx, spec)
-	-- Mewing pays off: a chiselled jaw.
-	block(ctx, "Jaw", Vector3.new(0.9, 0.12, 0.3), surf(0, -26, -0.08), darker(spec.body, 0.1))
-	for _, side in { -1, 1 } do
-		block(ctx, "Whisker", Vector3.new(0.5, 0.035, 0.035), surf(side * 34, -6, 0.02) * CFrame.Angles(0, 0, math.rad(side * 8)), BLACK)
-	end
+EXTRAS.jawline = function(ctx)
+	-- Mewing pays off: a chiselled jaw ledge and whiskers.
+	local g, pal = ctx.g, ctx.pal
+	pal.Jaw = darker(ctx.spec.body, 0.18)
+	g:box(-3, 3, -5, 3, 3, -4, "Jaw")
+	g:box(-4, 3, -4, 4, 3, -4, "Jaw")
+	pal.Whisker = BLACK
+	sides(function(s)
+		sbox(g, s, 5, 5, -4, 6, 5, -4, "Whisker")
+		g:set(s * 6, 6, -4, "Whisker")
+	end)
 end
 
 EXTRAS.whiskers = function(ctx)
-	for _, side in { -1, 1 } do
-		for i = -1, 1 do
-			block(ctx, "Whisker", Vector3.new(0.55, 0.03, 0.03), surf(side * 22, -8 + i * 4, 0.02) * CFrame.new(side * 0.3, 0, 0) * CFrame.Angles(0, 0, math.rad(i * side * 10)), C(240, 240, 245))
-		end
-	end
+	ctx.pal.Whisker = C(240, 240, 245)
+	sides(function(s)
+		sbox(ctx.g, s, 3, 5, -5, 5, 5, -5, "Whisker")
+		sbox(ctx.g, s, 3, 4, -6, 4, 4, -6, "Whisker")
+	end)
 end
 
 EXTRAS.donut = function(ctx)
-	local top = CFrame.new(0, 1.88, 0.05) * CFrame.Angles(math.rad(-12), 0, math.rad(8))
-	disc(ctx, "DonutDough", 0.3, 1.05, top, C(220, 160, 90))
-	disc(ctx, "DonutGlaze", 0.12, 0.98, top * CFrame.new(0, 0.12, 0), C(255, 120, 190))
-	disc(ctx, "DonutHole", 0.36, 0.34, top * CFrame.new(0, 0.02, 0), C(150, 100, 60))
-	local sprinkleColors = { C(80, 200, 255), C(255, 240, 80), WHITE, C(120, 255, 140), C(190, 120, 255), C(255, 90, 90) }
-	for i, color in sprinkleColors do
-		local a = math.rad(i * 60 + 15)
-		block(ctx, "Sprinkle", Vector3.new(0.14, 0.05, 0.05), top * CFrame.new(math.cos(a) * 0.34, 0.19, math.sin(a) * 0.34) * CFrame.Angles(0, a * 2, 0), color, Enum.Material.Neon)
+	local g, pal = ctx.g, ctx.pal
+	pal.DonutDough = C(220, 160, 90)
+	pal.DonutGlaze = C(255, 120, 190)
+	g:cylinder(0, -0.5, 10, 10, 3.3, "DonutDough")
+	g:cylinder(0, -0.5, 11, 11, 3, "DonutGlaze")
+	g:cylinder(0, -0.5, 10, 11, 1.1, nil)
+	local colors = { C(80, 200, 255), C(255, 240, 80), WHITE, C(120, 255, 140), C(190, 120, 255) }
+	local spots = { { -2, -2 }, { 2, -1 }, { -1, 1 }, { 2, 1 }, { 0, -3 } }
+	for i, p in spots do
+		local key = "Sprinkle" .. i
+		pal[key] = { color = colors[i], name = "Sprinkle" }
+		g:set(p[1], 11, p[2], key)
 	end
 end
 
 EXTRAS.mask = function(ctx)
-	blob(ctx, "Mask", Vector3.new(1.3, 0.42, 0.34), surf(0, 14, -0.15), C(55, 50, 60))
+	ctx.pal.Mask = C(55, 50, 60)
+	sides(function(s)
+		sbox(ctx.g, s, 1, 5, FZ, 4, 7, FZ, "Mask")
+		ctx.g:set(s * 4, 8, FZ, "Mask")
+	end)
 end
 
 EXTRAS.chain = function(ctx)
-	for i = -4, 4 do
-		blob(ctx, "Chain", Vector3.new(0.17, 0.17, 0.17), surf(i * 15, -30 + math.abs(i) * 2.5, 0.03), GOLD, Enum.Material.Metal)
+	local g, pal = ctx.g, ctx.pal
+	pal.Chain = { color = GOLD, material = METAL, reflectance = 0.15 }
+	pal.Pendant = { color = C(255, 225, 90), material = METAL, reflectance = 0.25, jitter = 0 }
+	g:box(-3, 2, -3, 3, 2, -3, "Chain")
+	if not table.find(ctx.spec.extras or {}, "mane") then
+		sides(function(s)
+			sbox(g, s, 4, 2, -2, 4, 2, 0, "Chain")
+		end)
 	end
-	local pendant = block(ctx, "Pendant", Vector3.new(0.3, 0.3, 0.08), surf(0, -40, 0.06), GOLD, Enum.Material.Metal)
-	pendant.Reflectance = 0.2
+	g:box(0, 1, -3, 0, 1, -3, "Pendant")
+	g:box(-1, 0, -4, 1, 1, -4, "Pendant")
 end
 
 EXTRAS.rose = function(ctx)
-	rod(ctx, "RoseStem", Vector3.new(0.35, 0.62, -0.95), Vector3.new(0.7, 1.0, -0.9), 0.06, C(60, 150, 60))
-	blob(ctx, "Rose", Vector3.new(0.26, 0.26, 0.26), CFrame.new(0.72, 1.04, -0.9), C(230, 30, 60))
+	local g, pal = ctx.g, ctx.pal
+	pal.RoseStem = C(60, 150, 60)
+	pal.Rose = C(230, 30, 60)
+	g:box(1, 4, -6, 2, 4, -6, "RoseStem")
+	g:box(3, 4, -7, 4, 5, -6, "Rose")
 end
 
 EXTRAS.horns = function(ctx)
-	local tan = C(200, 170, 120)
-	for _, side in { -1, 1 } do
-		rod(ctx, "Horn", Vector3.new(side * 0.35, 1.65, 0.1), Vector3.new(side * 0.62, 2.2, 0.35), 0.2, tan)
-		rod(ctx, "Horn", Vector3.new(side * 0.62, 2.2, 0.35), Vector3.new(side * 0.78, 2.3, 0.7), 0.15, darker(tan, 0.1))
-	end
+	local g, pal = ctx.g, ctx.pal
+	pal.Horn = C(200, 170, 120)
+	pal.HornTip = darker(C(200, 170, 120), 0.2)
+	sides(function(s)
+		sbox(g, s, 2, 10, -1, 3, 11, 0, "Horn")
+		sbox(g, s, 3, 12, 0, 4, 12, 1, "Horn")
+		sbox(g, s, 4, 11, 2, 4, 12, 2, "HornTip")
+	end)
 end
 
 EXTRAS.beard = function(ctx)
-	blob(ctx, "Beard", Vector3.new(0.32, 0.5, 0.28), surf(0, -32, 0.02) * CFrame.new(0, -0.15, 0), C(235, 230, 220))
+	ctx.pal.Beard = C(235, 230, 220)
+	ctx.g:box(-1, 2, -5, 1, 3, -5, "Beard")
+	ctx.g:set(0, 1, -5, "Beard")
 end
 
 EXTRAS.shades = function(ctx)
-	local lens = C(15, 15, 20)
-	for _, side in { -1, 1 } do
-		local cf = surf(side * 23, 15, 0.09)
-		local glass = block(ctx, "Shades", Vector3.new(0.5, 0.3, 0.08), cf, lens, Enum.Material.SmoothPlastic)
-		glass.Reflectance = 0.25
-		block(ctx, "ShadesArm", Vector3.new(0.06, 0.06, 0.7), CFrame.new(surf(side * 50, 16, 0.03).Position + Vector3.new(0, 0, 0.12)), lens)
-	end
-	block(ctx, "ShadesBridge", Vector3.new(0.32, 0.07, 0.06), surf(0, 18, 0.1), lens)
+	local g, pal = ctx.g, ctx.pal
+	local maned = table.find(ctx.spec.extras or {}, "mane") ~= nil
+	pal.Shades = { color = C(12, 12, 16), jitter = 0 }
+	pal.Glint = { color = WHITE, material = NEON, jitter = 0 }
+	sides(function(s)
+		sbox(g, s, 1, 6, -5, 4, 7, -5, "Shades")
+		if not maned then -- arms would hide inside the mane anyway
+			sbox(g, s, 5, 7, -4, 5, 7, 0, "Shades")
+		end
+		g:set(s * 3, 7, -5, "Glint")
+	end)
+	g:set(0, 7, -5, "Shades")
 end
 
 EXTRAS.gills = function(ctx)
-	local frill = C(240, 70, 140)
-	for _, side in { -1, 1 } do
-		for i = -1, 1 do
-			blob(ctx, "Gill", Vector3.new(0.18, 0.62, 0.22), CFrame.new(side * 0.98, 1.3 + i * 0.25, 0.05) * CFrame.Angles(0, 0, math.rad(side * (-45 - i * 25))) * CFrame.new(0, 0.25, 0), frill, Enum.Material.Neon)
+	local g, pal = ctx.g, ctx.pal
+	pal.Gill = C(240, 70, 140)
+	pal.GillTip = { color = C(255, 110, 190), material = NEON, jitter = 0 }
+	sides(function(s)
+		for i = 0, 2 do
+			local y = 5 + 2 * i
+			sbox(g, s, 6, y, 0, 6, y, 1, "Gill")
+			sbox(g, s, 7, y + 1 - i, 0, 7, y + 1 - i, 1, "GillTip")
 		end
-	end
+	end)
 end
 
 EXTRAS.halo = function(ctx)
-	local ring = disc(ctx, "Halo", 0.06, 1.2, CFrame.new(0, 2.25, 0), C(190, 130, 255), Enum.Material.Neon)
-	ring.Transparency = 0.15
-	local inner = disc(ctx, "HaloInner", 0.08, 0.9, CFrame.new(0, 2.25, 0), C(190, 130, 255), Enum.Material.Neon)
-	inner.Transparency = 0.85
+	ctx.pal.Halo = { color = C(190, 130, 255), material = NEON, transparency = 0.15, jitter = 0 }
+	ctx.g:cylinder(0, -0.5, 11, 11, 3, "Halo")
+	ctx.g:cylinder(0, -0.5, 11, 11, 2, nil)
 end
 
 EXTRAS.orange = function(ctx)
-	blob(ctx, "Orange", Vector3.new(0.6, 0.55, 0.6), CFrame.new(0, 2.05, 0.05), C(255, 150, 30))
-	blob(ctx, "Leaf", Vector3.new(0.26, 0.06, 0.14), CFrame.new(0.08, 2.35, 0.05) * CFrame.Angles(0, 0, math.rad(20)), C(80, 180, 70))
+	local g, pal = ctx.g, ctx.pal
+	pal.Orange = C(255, 150, 30)
+	pal.Leaf = C(80, 180, 70)
+	rbox(g, -2, 10, -2, 2, 12, 2, "Orange")
+	g:set(0, 13, 0, "Leaf")
+	g:set(1, 13, 0, "Leaf")
 end
 
 EXTRAS.cape = function(ctx)
-	local red = C(200, 20, 40)
-	block(ctx, "Cape", Vector3.new(1.5, 1.35, 0.08), CFrame.new(0, 0.85, 1.02) * CFrame.Angles(math.rad(-14), 0, 0), red, Enum.Material.Fabric)
-	block(ctx, "CapeLining", Vector3.new(1.4, 1.25, 0.04), CFrame.new(0, 0.86, 0.97) * CFrame.Angles(math.rad(-14), 0, 0), C(40, 10, 20), Enum.Material.Fabric)
-	disc(ctx, "Collar", 0.2, 1.75, CFrame.new(0, 0.45, 0), C(40, 35, 45))
-	for i = -2, 2 do
-		block(ctx, "Spike", Vector3.new(0.12, 0.12, 0.12), surf(i * 30, -33, 0.05) * CFrame.Angles(math.rad(45), 0, math.rad(45)), C(220, 220, 230), Enum.Material.Metal)
+	local g, pal = ctx.g, ctx.pal
+	pal.Cape = C(200, 20, 40)
+	pal.Collar = C(40, 35, 45)
+	pal.Spike = { color = C(220, 220, 230), material = METAL }
+	g:box(-4, 2, 4, 4, 8, 4, "Cape")
+	g:box(-5, 1, 5, 5, 2, 5, "Cape")
+	-- Spiked collar: a ring one cell outside the head's bottom layer.
+	for x = -4, 4 do
+		g:set(x, 3, -4, "Collar")
+		g:set(x, 3, 3, "Collar")
+	end
+	sides(function(s)
+		g:box(s * 5, 3, -3, s * 5, 3, 2, "Collar")
+	end)
+	for _, x in { -4, -2, 2, 4 } do
+		g:set(x, 3, -5, "Spike")
 	end
 end
 
 EXTRAS.devilHorns = function(ctx)
-	for _, side in { -1, 1 } do
-		rod(ctx, "Horn", Vector3.new(side * 0.4, 1.62, -0.1), Vector3.new(side * 0.55, 2.05, -0.15), 0.18, C(120, 20, 30))
-		blob(ctx, "HornTip", Vector3.new(0.12, 0.2, 0.12), CFrame.new(side * 0.57, 2.12, -0.16), C(90, 10, 20))
-	end
+	local g, pal = ctx.g, ctx.pal
+	pal.Horn = C(120, 20, 30)
+	pal.HornTip = C(70, 5, 15)
+	sides(function(s)
+		sbox(g, s, 2, 10, -2, 3, 10, -1, "Horn")
+		sbox(g, s, 3, 11, -2, 3, 11, -1, "Horn")
+		g:box(s * 4, 11, -2, s * 4, 12, -2, "HornTip")
+	end)
 end
 
 EXTRAS.mane = function(ctx)
-	local mane = C(210, 110, 30)
-	for i = 0, 13 do
-		local a = (i / 14) * math.pi * 2
-		local pos = Vector3.new(math.cos(a) * 1.0, 0.95 + math.sin(a) * 0.88, 0.25)
-		blob(ctx, "Mane", Vector3.new(0.68, 0.68, 0.6), CFrame.new(pos), if i % 2 == 0 then mane else darker(mane, 0.12))
+	-- A thick frame around the head (sides, top, bottom), set back two
+	-- cells from the face; the corners are knocked off so it reads round.
+	local g, pal = ctx.g, ctx.pal
+	pal.Mane = C(210, 110, 30)
+	pal.ManeDark = darker(C(210, 110, 30), 0.2)
+	for x = -7, 7 do
+		for y = 2, 11 do
+			local outside = math.abs(x) >= 6 or y >= 10 or y <= 2
+			local corner = math.abs(x) >= 6 and (y == 2 or y == 11)
+			if outside and not corner then
+				for z = -2, 3 do
+					if g:get(x, y, z) == nil then
+						g:set(x, y, z, "Mane")
+					end
+				end
+			end
+		end
 	end
+	-- Darker back plate.
+	g:box(-6, 3, 4, 6, 10, 4, "ManeDark")
 end
 
 EXTRAS.crown = function(ctx)
-	local base = CFrame.new(0, 1.92, 0.05)
-	local band = disc(ctx, "Crown", 0.32, 0.95, base, GOLD, Enum.Material.Metal)
-	band.Reflectance = 0.25
-	for i = 0, 4 do
-		local a = math.rad(i * 72 - 90)
-		block(ctx, "CrownSpike", Vector3.new(0.16, 0.3, 0.16), base * CFrame.new(math.cos(a) * 0.4, 0.26, math.sin(a) * 0.4) * CFrame.Angles(0, 0, math.rad(45)), GOLD, Enum.Material.Metal)
+	local g, pal = ctx.g, ctx.pal
+	pal.Crown = { color = GOLD, material = METAL, reflectance = 0.25 }
+	pal.CrownGem = { color = C(255, 40, 80), material = NEON, jitter = 0 }
+	g:box(-2, 12, -2, 2, 12, 2, "Crown")
+	for _, p in { { -2, -2 }, { 2, -2 }, { -2, 2 }, { 2, 2 } } do
+		g:set(p[1], 13, p[2], "Crown")
 	end
-	blob(ctx, "CrownGem", Vector3.new(0.2, 0.2, 0.1), base * CFrame.new(0, 0.02, -0.47), C(255, 40, 80), Enum.Material.Neon)
+	g:set(0, 12, -3, "CrownGem")
 end
 
--- Rare+ get a glowing ring underfoot; Epic+ also glow and sparkle.
-local function addRarityFx(ctx: Ctx, rarity: string, body: BasePart, floating: boolean)
+-- Extras listed here run before the body (none at the moment).
+local PRE_EXTRAS: { [string]: boolean } = {}
+
+--------------------------------------------------------------------------
+-- Rarity FX
+--------------------------------------------------------------------------
+
+-- Rare+ get a glowing voxel ring underfoot; Epic+ also glow and sparkle.
+local function addRarityFx(model: Model, rarity: string, body: BasePart, floating: boolean, k: number)
 	local index = table.find(RarityConfig.order, rarity) or 1
 	local info = RarityConfig[rarity]
 	local color = if info then info.color else WHITE
 	if index >= 3 then
-		local ring = disc(ctx, "AuraRing", 0.06, 2.5, CFrame.new(0, if floating then -0.9 else 0.04, 0), color, Enum.Material.Neon)
-		ring.Transparency = 0.45
+		local unit = CELL * k
+		-- Square frame with open corners: 4 parts, reads as a voxel ring.
+		local ring = Voxel.grid()
+		ring:box(-6, 0, -5, -6, 0, 5, "AuraRing")
+		ring:box(6, 0, -5, 6, 0, 5, "AuraRing")
+		ring:box(-5, 0, -6, 5, 0, -6, "AuraRing")
+		ring:box(-5, 0, 6, 5, 0, 6, "AuraRing")
+		local y = if floating then -0.9 * k else 0.02 * k
+		local _, parts = ring:build({
+			model = model,
+			unit = unit,
+			origin = CFrame.new(-unit / 2, y, -unit / 2),
+			palette = { AuraRing = { color = color, material = NEON, transparency = 0.45, jitter = 0 } },
+			anchored = true,
+			collide = false,
+			castShadow = false,
+		})
+		-- Flatten to a thin glowing strip.
+		for _, p in parts do
+			p.Size = Vector3.new(p.Size.X, 0.06 * k, p.Size.Z)
+			p.CFrame = CFrame.new(p.Position.X, y + 0.03 * k, p.Position.Z)
+		end
 	end
 	if index >= 4 then
 		local light = Instance.new("PointLight")
@@ -526,6 +672,7 @@ local function weldAll(model: Model, root: BasePart)
 			p.CanTouch = false
 			p.CanQuery = false
 			p.Massless = true
+			p.CastShadow = false
 			local weld = Instance.new("Weld")
 			weld.Part0 = root
 			weld.Part1 = p
@@ -544,34 +691,96 @@ local function tagModel(model: Model, def: PetConfig.PetDef, floating: boolean)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 end
 
+-- The NPC's one line of dialogue (BillboardGui on an invisible anchor).
+local function addNpcTag(model: Model, k: number)
+	local anchor = Instance.new("Part")
+	anchor.Name = "NpcTag"
+	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+	anchor.CFrame = CFrame.new(0, 2.5 * k, 0)
+	anchor.Transparency = 1
+	anchor.Parent = model
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(1.6, 0.8)
+	gui.LightInfluence = 0
+	gui.MaxDistance = 60
+	gui.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Text = "hi"
+	label.TextScaled = true
+	label.Font = Enum.Font.FredokaOne
+	label.TextColor3 = WHITE
+	label.TextStrokeTransparency = 0
+	label.Parent = gui
+end
+
 local function buildProcedural(def: PetConfig.PetDef): Model
 	local spec = SPECS[def.id] or { body = C(200, 200, 210), blush = true, mouth = true }
 	local k = PetConfig.SIZE[def.rarity] or 1
+	local unit = CELL * k
 	local model = Instance.new("Model")
-	local ctx: Ctx = { model = model, parts = {} }
+	local ctx: Ctx = { g = Voxel.grid(), pal = {}, spec = spec }
 
-	local body = blob(ctx, "Body", RADII * 2, CFrame.new(CENTER), spec.body)
-	addFace(ctx, spec)
-	addEars(ctx, spec)
-	addTail(ctx, spec)
-	addFlippers(ctx, spec)
-	for _, extra in spec.extras or {} do
+	local extras = spec.extras or {}
+	for _, extra in extras do
+		if PRE_EXTRAS[extra] and EXTRAS[extra] then
+			EXTRAS[extra](ctx)
+		end
+	end
+	addBody(ctx)
+	addFace(ctx)
+	addEars(ctx)
+	addTail(ctx)
+	addFlippers(ctx)
+	for _, extra in extras do
 		local fn = EXTRAS[extra]
-		if fn then
-			fn(ctx, spec)
-		end
-	end
-	addRarityFx(ctx, def.rarity, body, spec.float == true)
-
-	-- Scale everything about the origin (bottom centre).
-	if k ~= 1 then
-		for _, p in ctx.parts do
-			p.Size *= k
-			p.CFrame = CFrame.new(p.Position * k) * p.CFrame.Rotation
+		if fn and not PRE_EXTRAS[extra] then
+			fn(ctx)
 		end
 	end
 
-	-- Before welding: coplanar overlapping faces (ears, eyes, shine) flicker.
+	-- Cell (0,0,0) is centred on x/z = 0 with its bottom at y = 0.
+	local _, parts = ctx.g:build({
+		model = model,
+		unit = unit,
+		origin = CFrame.new(-unit / 2, 0, -unit / 2),
+		palette = ctx.pal,
+		anchored = true,
+		collide = false,
+		castShadow = false,
+		seed = #def.id,
+	})
+
+	-- The biggest body box carries the rarity light / sparkles.
+	local body = parts[1]
+	local best = 0
+	for _, p in parts do
+		local v = p.Size.X * p.Size.Y * p.Size.Z
+		if p.Name == "Body" and v > best then
+			body, best = p, v
+		end
+	end
+
+	if spec.eyes == "glow" then
+		for _, p in parts do
+			if p.Name == "Eye" then
+				local light = Instance.new("PointLight")
+				light.Color = C(255, 40, 40)
+				light.Range = 4
+				light.Brightness = 1.5
+				light.Parent = p
+				break
+			end
+		end
+	end
+
+	if table.find(extras, "npcTag") then
+		addNpcTag(model, k)
+	end
+	addRarityFx(model, def.rarity, body, spec.float == true, k)
+
+	-- Before welding: coplanar overlapping faces flicker.
 	ZFight.fix(model, 0.02) -- pet parts are tiny: a 0.1 nudge would show
 	local root = makeRoot(model, k)
 	weldAll(model, root)

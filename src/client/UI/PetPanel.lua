@@ -5,7 +5,10 @@
 --   My Pets  equipped slots (click to unequip), total boosts, Equip Best,
 --            Sell Dupes, and a grid of owned pets grouped by species with
 --            live 3D icons and Equip / Sell buttons.
--- Also owns the egg-shake -> burst -> pet-card hatch animation.
+-- Also owns the hatch reveal: the 3D egg cutscene (EggCutscene: voxel eggs
+-- drop, wobble, crack open, the pet pops out) when the character is loaded,
+-- else the 2D egg-shake -> burst; then the pet cards. Lives in its own
+-- ScreenGui ("PetHatchUI") because the 3D cutscene hides MogUI meanwhile.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -21,6 +24,7 @@ local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Sound = require(script.Parent.Parent.Sound)
 local PetViewport = require(script.Parent.Parent.Pets.PetViewport)
+local EggCutscene = require(script.Parent.EggCutscene)
 
 local hatchRemote = Net.get("HatchPet")
 local hatchedRemote = Net.get("PetHatched")
@@ -79,8 +83,19 @@ local eggLabel: TextLabel
 local glow: Frame
 local cardRow: Frame
 local hint: TextLabel
+local sceneLayer: Frame
 local queue = {}
 local playing = false
+local phase = "idle" -- "charging" | "burst" | "revealed" | "idle"
+local skipRequested = false
+local closeCurrent: (() -> ())? = nil
+
+local function skippableWait(seconds: number)
+	local elapsed = 0
+	while elapsed < seconds and not skipRequested do
+		elapsed += task.wait()
+	end
+end
 
 local function buildRevealCard(result, index: number)
 	local def = PetConfig.get(result.petId)
@@ -179,21 +194,8 @@ local function buildRevealCard(result, index: number)
 	Kit.pop(card, 0.3)
 end
 
-local function play(eggId: string, results)
-	playing = true
-	local egg = PetConfig.getEgg(eggId)
-	local best = 1
-	for _, result in results do
-		local def = PetConfig.get(result.petId)
-		if def then
-			best = math.max(best, rarityIndex(def.rarity))
-		end
-	end
-
-	Kit.clear(cardRow)
-	overlay.Visible = true
-	overlay.BackgroundTransparency = 1
-	TweenService:Create(overlay, TweenInfo.new(0.2), { BackgroundTransparency = 0.25 }):Play()
+-- The 2D fallback: emoji egg shakes, glow bursts.
+local function play2D(egg, best: number)
 	Art.setEmoji(eggLabel, if egg then "🥚" else "🎁")
 	eggLabel.Visible = true
 	eggLabel.Rotation = 0
@@ -210,7 +212,7 @@ local function play(eggId: string, results)
 	for i = 1, shakes do
 		local angle = (if i % 2 == 0 then 1 else -1) * (6 + i * 2.5)
 		TweenService:Create(eggLabel, TweenInfo.new(0.08), { Rotation = angle }):Play()
-		task.wait(0.09 + i * 0.012)
+		skippableWait(0.09 + i * 0.012)
 	end
 	glow.BackgroundColor3 = rarityColor(RarityConfig.order[best])
 	TweenService:Create(glow, TweenInfo.new(0.22), { Size = UDim2.fromOffset(900, 900), BackgroundTransparency = 1 }):Play()
@@ -221,23 +223,74 @@ local function play(eggId: string, results)
 	task.wait(0.2)
 	eggLabel.Visible = false
 	glow.Visible = false
-
 	Sound.play(if best >= 4 then "legendary" else "reward")
+end
+
+local function play(eggId: string, results)
+	playing = true
+	phase = "charging"
+	skipRequested = false
+	local egg = PetConfig.getEgg(eggId)
+	local best = 1
+	for _, result in results do
+		local def = PetConfig.get(result.petId)
+		if def then
+			best = math.max(best, rarityIndex(def.rarity))
+		end
+	end
+
+	Kit.clear(cardRow)
+	overlay.Visible = true
+	overlay.BackgroundTransparency = 1
+	eggLabel.Visible = false
+	glow.Visible = false
+	hint.Text = ""
+
+	-- 3D cutscene first; nil means "can't here" -> 2D egg.
+	local session = nil
+	local okStart, started = pcall(EggCutscene.start, eggId, results, {
+		layer = sceneLayer,
+		isSkipping = function()
+			return skipRequested
+		end,
+		setHint = function(text)
+			hint.Text = text
+		end,
+		quick = #queue > 0,
+	})
+	if not okStart then
+		warn("[PetPanel] egg cutscene failed to start:", started)
+	end
+	if okStart and started then
+		session = started
+		session:run() -- yields through drop -> charge -> hatch
+		phase = "burst"
+		-- Dim the scene a little so the cards read; the pets keep spinning behind.
+		TweenService:Create(overlay, TweenInfo.new(0.3), { BackgroundTransparency = 0.5 }):Play()
+	else
+		TweenService:Create(overlay, TweenInfo.new(0.2), { BackgroundTransparency = 0.25 }):Play()
+		play2D(egg, best)
+	end
+
+	phase = "burst"
 	for index, result in results do
 		buildRevealCard(result, index)
-		task.wait(0.12)
+		task.wait(if skipRequested then 0.03 else 0.12)
 	end
 	hint.Text = "Click anywhere to continue"
+	phase = "revealed"
 
 	local closed = false
-	local connection
 	local function close()
 		if closed then
 			return
 		end
 		closed = true
-		if connection then
-			connection:Disconnect()
+		closeCurrent = nil
+		phase = "idle"
+		if session then
+			pcall(session.finish, session)
+			session = nil
 		end
 		overlay.Visible = false
 		Kit.clear(cardRow)
@@ -247,15 +300,26 @@ local function play(eggId: string, results)
 			task.spawn(play, nextEntry.eggId, nextEntry.results)
 		end
 	end
-	connection = overlay.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			close()
-		end
-	end)
-	task.delay(if best >= 4 then 6 else 3.5, close)
+	closeCurrent = close
+	local holdTime = if best >= 4 then 6 else 3.5
+	if #queue > 0 then
+		holdTime = math.min(holdTime, 2)
+	end
+	task.delay(holdTime, close)
 end
 
-local function buildOverlay(screenGui: ScreenGui)
+local function buildOverlay(mogUi: ScreenGui)
+	-- Own ScreenGui above MogUI: the 3D cutscene disables MogUI (HUD, menus)
+	-- while it runs, and the reveal must stay up.
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "PetHatchUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.DisplayOrder = mogUi.DisplayOrder + 5
+	screenGui.Parent = mogUi.Parent
+	UITheme.apply(screenGui)
+
 	overlay = Kit.new("Frame", {
 		Name = "PetHatchReveal",
 		Size = UDim2.fromScale(1, 1),
@@ -266,6 +330,36 @@ local function buildOverlay(screenGui: ScreenGui)
 		ZIndex = 120,
 		Parent = screenGui,
 	})
+	-- EggCutscene's 2D bits (letterbox, flash) go here, under the cards.
+	sceneLayer = Kit.new("Frame", {
+		Name = "SceneLayer",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 111,
+		Parent = overlay,
+	})
+	-- Fit three cards on short/narrow phone screens.
+	local fit = Instance.new("UIScale")
+	fit.Parent = overlay
+	local function refit()
+		local size = screenGui.AbsoluteSize
+		local scale = math.clamp(math.min(size.Y / 430, size.X / 640), 0.45, 1)
+		fit.Scale = scale
+		overlay.Size = UDim2.fromScale(1 / scale, 1 / scale)
+	end
+	screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	refit()
+	-- One input handler: fast-forward while hatching, close once the cards are out.
+	overlay.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		if phase == "charging" or phase == "burst" then
+			skipRequested = true
+		elseif phase == "revealed" and closeCurrent then
+			closeCurrent()
+		end
+	end)
 	glow = Kit.new("Frame", {
 		Size = UDim2.fromOffset(220, 220),
 		AnchorPoint = Vector2.new(0.5, 0.5),

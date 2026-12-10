@@ -1,10 +1,11 @@
--- Chunky 3D crates for the hatch cutscene (client/UI/CrateCutscene), one per
--- capsule type, built from plain Parts so nothing needs uploading:
---   Standard (Chopped) -- beat-up cardboard box, flaps popped, light leaking out
---   Gym (Gym Rat)      -- diamond-plate gym crate, rubber corners, dumbbell badge
---   Sigma              -- obsidian chest, purple neon seams, glowing moai sigil
+-- Chunky voxel crates for the hatch cutscene (client/UI/CrateCutscene), one
+-- per capsule type, built with shared/Voxel (cell 0.3 studs, greedy-merged
+-- into <= 80 Parts each):
+--   Standard (Chopped) -- beat-up cardboard box, flaps popped, light pouring out
+--   Gym (Gym Rat)      -- steel gym crate, rubber corners, dumbbell badge
+--   Sigma              -- obsidian chest, purple neon seams, sigil, crystals
 --   Mogger             -- crimson royal chest, gold bands, crown on the lid
---   Premium            -- gold/glass diamond capsule on a pedestal
+--   Premium            -- gold/glass capsule on a pedestal, diamonds orbiting
 -- Client-only: the cutscene parents them under a local Workspace folder.
 --
 -- CrateModels.build(capsuleId) -> (Model, CrateInfo)
@@ -13,16 +14,25 @@
 --   and non-queryable. `info.glow` lists the Neon trim parts the cutscene
 --   recolours while charging; `info.light`/`info.sparkle` live on an
 --   invisible core part at the crate's centre, as does `info.leak`: a soft
---   textured Beam of light spilling up out of the lid (hidden at rest; the
---   cutscene fades it in as the crate charges).
+--   textured Beam of light spilling out of the lid (hidden at rest; the
+--   cutscene fades it in as the crate charges). `info.unit` is the voxel
+--   cell size (the cutscene shatters the crate into cubes of a few cells).
+--
+-- CrateModels.finish(model, opts) -> CrateInfo is shared with EggModels.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Voxel = require(ReplicatedStorage.Shared.Voxel)
 
 local CrateModels = {}
 
 export type CrateInfo = {
 	height: number,
 	width: number,
+	unit: number,
 	accent: Color3, -- the trim colour at rest
 	glow: { BasePart }, -- Neon parts: recolour toward the rarity while charging
+	cracks: { { part: BasePart, at: number } }?, -- eggs: light up at charge >= at
 	core: BasePart, -- invisible, at the centre; holds the light + sparkles
 	light: PointLight,
 	sparkle: ParticleEmitter,
@@ -32,88 +42,34 @@ export type CrateInfo = {
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 local SOFT_GLOW = "rbxasset://textures/particles/explosion01_implosion_main.dds"
 
-local Builder = {}
-Builder.__index = Builder
+local U = 0.3 -- studs per cell
+local C = Color3.fromRGB
+local NEON = Enum.Material.Neon
+local GLASS = Enum.Material.Glass
 
-local function newBuilder(name: string, accent: Color3)
-	local model = Instance.new("Model")
-	model.Name = name
-	return setmetatable({ model = model, glow = {}, accent = accent }, Builder)
+local function neon(color: Color3)
+	return { color = color, material = NEON, jitter = 0, name = "Glow" }
 end
 
-function Builder:part(className: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, extra: { [string]: any }?): BasePart
-	local p = Instance.new(className) :: BasePart
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = true
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
-	p.Material = material or Enum.Material.SmoothPlastic
-	if extra then
-		for key, value in extra do
-			(p :: any)[key] = value
-		end
-	end
-	p.Parent = self.model
-	return p
-end
-
-function Builder:box(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, extra: { [string]: any }?): BasePart
-	return self:part("Part", size, cf, color, material, extra)
-end
-
--- Cylinder along the part's X axis (Roblox's cylinder axis).
-function Builder:cyl(length: number, diameter: number, cf: CFrame, color: Color3, material: Enum.Material?): BasePart
-	local p = self:part("Part", Vector3.new(length, diameter, diameter), cf, color, material)
-	;(p :: Part).Shape = Enum.PartType.Cylinder
-	return p
-end
-
--- Cylinder standing upright (axis along Y).
-function Builder:disc(height: number, diameter: number, cf: CFrame, color: Color3, material: Enum.Material?): BasePart
-	return self:cyl(height, diameter, cf * CFrame.Angles(0, 0, math.rad(90)), color, material)
-end
-
-function Builder:ball(diameter: number, cf: CFrame, color: Color3, material: Enum.Material?, extra: { [string]: any }?): BasePart
-	local p = self:part("Part", Vector3.one * diameter, cf, color, material, extra)
-	;(p :: Part).Shape = Enum.PartType.Ball
-	return p
-end
-
-function Builder:wedge(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): BasePart
-	return self:part("WedgePart", size, cf, color, material)
-end
-
--- Neon trim: recoloured toward the rarity colour while the crate charges.
-function Builder:neon(size: Vector3, cf: CFrame, color: Color3?, shape: Enum.PartType?): BasePart
-	local p = self:box(size, cf, color or self.accent, Enum.Material.Neon, { CastShadow = false })
-	if shape then
-		(p :: Part).Shape = shape
-	end
-	table.insert(self.glow, p)
-	return p
-end
-
-function Builder:neonCyl(length: number, diameter: number, cf: CFrame, color: Color3?): BasePart
-	return self:neon(Vector3.new(length, diameter, diameter), cf, color, Enum.PartType.Cylinder)
-end
-
--- Big text/emoji painted on a face. Unlit (bright) unless `lit`.
-function Builder:decal(target: BasePart, face: Enum.NormalId, text: string, color: Color3, opts: { [string]: any }?)
+-- Big text/emoji painted on an invisible holder part. Unlit unless `lit`.
+local function decal(model: Model, size: Vector3, cf: CFrame, face: Enum.NormalId, text: string, color: Color3, opts: { [string]: any }?)
 	opts = opts or {}
+	local holder = Instance.new("Part")
+	holder.Name = "Decal"
+	holder.Size = size
+	holder.CFrame = cf
+	holder.Transparency = 1
+	holder.Anchored = true
+	holder.CanCollide = false
+	holder.CastShadow = false
+	holder.Parent = model
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = face
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = 40
 	gui.LightInfluence = if opts.lit then 1 else 0
 	gui.Brightness = opts.brightness or 1.5
-	gui.CanvasSize = Vector2.zero
-	gui.Parent = target
+	gui.Parent = holder
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
 	label.Size = opts.size or UDim2.fromScale(0.9, 0.6)
@@ -128,20 +84,47 @@ function Builder:decal(target: BasePart, face: Enum.NormalId, text: string, colo
 	if opts.stroke ~= false then
 		local stroke = Instance.new("UIStroke")
 		stroke.Thickness = opts.strokeThickness or 4
-		stroke.Color = opts.strokeColor or Color3.fromRGB(11, 8, 18)
+		stroke.Color = opts.strokeColor or C(11, 8, 18)
 		stroke.Parent = label
 	end
-	return gui
+	return holder
 end
 
-function Builder:finish(height: number, width: number): (Model, CrateInfo)
-	local core = self:box(Vector3.one * 0.5, CFrame.new(0, height * 0.5, 0), Color3.new(1, 1, 1), nil, {
-		Name = "Core",
-		Transparency = 1,
-		CastShadow = false,
-	})
+-- Adds the core part (light, idle sparkles, light-leak beam) and collects the
+-- info table. opts: height, width, accent, unit, leakY (studs above the
+-- ground where the light leaks out; default the top), cracks.
+function CrateModels.finish(model: Model, opts): CrateInfo
+	local height, width = opts.height, opts.width
+	local accent = opts.accent
+	local glow = {}
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			if p.Name == "Glow" then
+				p.CastShadow = false
+				table.insert(glow, p)
+			end
+		end
+	end
+
+	local core = Instance.new("Part")
+	core.Name = "Core"
+	core.Anchored = true
+	core.CanCollide = false
+	core.CanQuery = false
+	core.CanTouch = false
+	core.CastShadow = false
+	core.Transparency = 1
+	-- The box-shaped sparkle emitter uses the core's surface: size it to the crate.
+	core.Size = Vector3.new(width * 0.9, height * 0.9, width * 0.8)
+	core.CFrame = CFrame.new(0, height * 0.5, 0)
+	core.Parent = model
+
 	local light = Instance.new("PointLight")
-	light.Color = self.accent
+	light.Color = accent
 	light.Brightness = 1.2
 	light.Range = 10
 	light.Shadows = false
@@ -150,7 +133,7 @@ function Builder:finish(height: number, width: number): (Model, CrateInfo)
 	local sparkle = Instance.new("ParticleEmitter")
 	sparkle.Name = "IdleSparkle"
 	sparkle.Texture = SPARKLE
-	sparkle.Color = ColorSequence.new(self.accent:Lerp(Color3.new(1, 1, 1), 0.4))
+	sparkle.Color = ColorSequence.new(accent:Lerp(Color3.new(1, 1, 1), 0.4))
 	sparkle.LightEmission = 1
 	sparkle.LightInfluence = 0
 	sparkle.Size = NumberSequence.new({
@@ -169,20 +152,18 @@ function Builder:finish(height: number, width: number): (Model, CrateInfo)
 	sparkle.Shape = Enum.ParticleEmitterShape.Box
 	sparkle.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
 	sparkle.Parent = core
-	-- The box shape emits from the core part's surface: size it to the crate.
-	core.Size = Vector3.new(width * 0.9, height * 0.9, width * 0.8)
 
-	-- Light leaking up out of the lid: a camera-facing beam with a soft
-	-- radial texture, centred on the lid so the brightest part sits at the
-	-- seam (the lower half is hidden inside the crate by the depth test).
-	local lid = height * 0.5
+	-- Light leaking out: a camera-facing beam with a soft radial texture,
+	-- centred on the seam so the brightest part sits there (the lower half is
+	-- hidden inside the crate by the depth test).
+	local leakY = (opts.leakY or height) - height * 0.5
 	local a0 = Instance.new("Attachment")
 	a0.Name = "LeakBottom"
-	a0.Position = Vector3.new(0, lid - 5, 0)
+	a0.Position = Vector3.new(0, leakY - 5, 0)
 	a0.Parent = core
 	local a1 = Instance.new("Attachment")
 	a1.Name = "LeakTop"
-	a1.Position = Vector3.new(0, lid + 5, 0)
+	a1.Position = Vector3.new(0, leakY + 5, 0)
 	a1.Parent = core
 	local leak = Instance.new("Beam")
 	leak.Name = "LightLeak"
@@ -198,16 +179,18 @@ function Builder:finish(height: number, width: number): (Model, CrateInfo)
 	leak.Segments = 1
 	leak.Width0 = width * 1.7
 	leak.Width1 = width * 1.7
-	leak.Color = ColorSequence.new(self.accent)
+	leak.Color = ColorSequence.new(accent)
 	leak.Transparency = NumberSequence.new(1)
 	leak.Parent = core
 
-	self.model.WorldPivot = CFrame.identity
-	return self.model, {
+	model.WorldPivot = CFrame.identity
+	return {
 		height = height,
 		width = width,
-		accent = self.accent,
-		glow = self.glow,
+		unit = opts.unit or U,
+		accent = accent,
+		glow = glow,
+		cracks = opts.cracks,
 		core = core,
 		light = light,
 		sparkle = sparkle,
@@ -215,200 +198,271 @@ function Builder:finish(height: number, width: number): (Model, CrateInfo)
 	}
 end
 
----------------------------------------------------------------- designs
+-- Builds grid `g` (cells x 0..w-1, z 0..d-1 for the body; front = z 0 / -Z)
+-- centred on the origin's bottom centre.
+local function buildGrid(g, name: string, w: number, d: number, palette, yMin: number?)
+	return g:build({
+		name = name,
+		unit = U,
+		origin = CFrame.new(-w * U / 2, -(yMin or 0) * U, -d * U / 2),
+		palette = palette,
+		collide = false,
+		seed = #name,
+	})
+end
 
-local C = Color3.fromRGB
-local OUTLINE = C(11, 8, 18)
+-- Chest-lid dome along X: layers above y0 narrowing in Z.
+local function dome(g, x0: number, x1: number, y0: number, insets: { number }, d: number, key: string)
+	for i, inset in insets do
+		g:box(x0, y0 + i - 1, inset, x1, y0 + i - 1, d - 1 - inset, key)
+	end
+end
+
+---------------------------------------------------------------- designs
 
 local designs = {}
 
--- Chopped: a battered cardboard box, flaps popped open, light leaking out.
+-- Chopped: a battered cardboard box, flaps popped open, light pouring out.
 function designs.Standard(): (Model, CrateInfo)
-	local b = newBuilder("ChoppedCrate", C(255, 236, 170))
-	local W, H, D = 4.4, 3.6, 4.4
-	local cardboard = C(196, 146, 92)
-	local dark = C(150, 104, 62)
-	b:box(Vector3.new(W, H, D), CFrame.new(0, H / 2, 0), cardboard, Enum.Material.Cardboard, { Name = "Body" })
-	-- Darker folded edges make it read as a box from far away.
-	for _, x in { -1, 1 } do
-		for _, z in { -1, 1 } do
-			b:box(Vector3.new(0.18, H + 0.02, 0.18), CFrame.new(x * W / 2, H / 2, z * D / 2), dark, Enum.Material.Cardboard)
+	local accent = C(255, 236, 170)
+	local W, H, D = 14, 12, 14
+	local g = Voxel.grid()
+	g:box(0, 0, 0, W - 1, H - 1, D - 1, "card")
+	g:box(0, 0, 0, W - 1, 0, D - 1, "dark") -- scuffed bottom edge
+	for _, x in { 0, W - 1 } do
+		for _, z in { 0, D - 1 } do
+			g:box(x, 1, z, x, H - 1, z, "dark") -- folded corner edges
 		end
 	end
-	b:box(Vector3.new(W + 0.04, 0.2, D + 0.04), CFrame.new(0, 0.1, 0), dark, Enum.Material.Cardboard)
-	-- Light pouring out of the top: the "seam" glow.
-	b:neon(Vector3.new(W - 0.3, 0.06, D - 0.3), CFrame.new(0, H + 0.02, 0))
-	for _, x in { -1, 1 } do
-		b:neon(Vector3.new(0.1, 0.1, D - 0.2), CFrame.new(x * (W / 2 - 0.18), H + 0.06, 0))
-		b:neon(Vector3.new(W - 0.2, 0.1, 0.1), CFrame.new(0, H + 0.06, x * (D / 2 - 0.18)))
+	g:box(1, H - 1, 1, W - 2, H - 1, D - 2, "glow") -- light pouring out of the top
+	-- Four flaps kicked open (stair-stepped slabs).
+	for i = 0, 3 do
+		g:box(0, H + i, -1 - i, W - 1, H + i, -1 - i, "card") -- front, flopped forward
+		g:box(0, H + i, D + math.floor(i / 2), W - 1, H + i, D + math.floor(i / 2), "card") -- back, near upright
+		g:box(-1 - math.floor(i * 0.7), H + i, 1, -1 - math.floor(i * 0.7), H + i, D - 2, "dark")
+		g:box(W + i, H + math.floor(i / 2), 1, W + i, H + math.floor(i / 2), D - 2, "dark")
 	end
-	-- Four flaps, hinged on the top edges and kicked open.
-	local flap = Vector3.new(W, 0.12, D / 2)
-	b:box(flap, CFrame.new(0, H, -D / 2) * CFrame.Angles(math.rad(-118), 0, 0) * CFrame.new(0, 0.06, D / 4), cardboard, Enum.Material.Cardboard)
-	b:box(flap, CFrame.new(0, H, D / 2) * CFrame.Angles(math.rad(125), 0, 0) * CFrame.new(0, 0.06, -D / 4), cardboard, Enum.Material.Cardboard)
-	local side = Vector3.new(W / 2, 0.12, D - 0.2)
-	b:box(side, CFrame.new(-W / 2, H, 0) * CFrame.Angles(0, 0, math.rad(108)) * CFrame.new(W / 4, 0.06, 0), dark, Enum.Material.Cardboard)
-	b:box(side, CFrame.new(W / 2, H, 0) * CFrame.Angles(0, 0, math.rad(-130)) * CFrame.new(-W / 4, 0.06, 0), dark, Enum.Material.Cardboard)
-	-- Torn packing tape down the front and across one side.
-	local tape = C(232, 214, 160)
-	b:box(Vector3.new(1, 1.5, 0.06), CFrame.new(0, H - 0.75, -D / 2 - 0.03), tape, Enum.Material.SmoothPlastic, { Transparency = 0.1, Reflectance = 0.15 })
-	b:box(Vector3.new(0.06, 0.9, D * 0.7), CFrame.new(W / 2 + 0.03, H * 0.35, 0) * CFrame.Angles(math.rad(8), 0, 0), tape, Enum.Material.SmoothPlastic, { Transparency = 0.1, Reflectance = 0.15 })
-	-- Marker scribbles.
-	local front = b:box(Vector3.new(W - 0.4, H - 1.2, 0.02), CFrame.new(0, H * 0.4, -D / 2 - 0.01), cardboard, Enum.Material.Cardboard, { Transparency = 1, CastShadow = false })
-	b:decal(front, Enum.NormalId.Front, "CHOPPED", C(40, 30, 30), { lit = true, size = UDim2.fromScale(0.95, 0.42), position = UDim2.fromScale(0.5, 0.72), rotation = -4, stroke = false })
-	b:decal(front, Enum.NormalId.Front, "😐", C(255, 255, 255), { lit = true, size = UDim2.fromScale(0.5, 0.5), position = UDim2.fromScale(0.5, 0.28), stroke = false })
-	local right = b:box(Vector3.new(0.02, 1.2, D - 0.6), CFrame.new(W / 2 + 0.01, H * 0.72, 0), cardboard, Enum.Material.Cardboard, { Transparency = 1, CastShadow = false })
-	b:decal(right, Enum.NormalId.Right, "FRAGILE ⚠", C(210, 40, 40), { lit = true, size = UDim2.fromScale(0.95, 0.8), stroke = false })
-	return b:finish(H, W)
+	-- Packing tape down the front.
+	g:box(6, 5, -1, 7, H - 1, -1, "tape")
+	local model = buildGrid(g, "ChoppedCrate", W, D, {
+		card = C(204, 150, 92),
+		dark = C(150, 102, 58),
+		tape = { color = C(238, 222, 170), reflectance = 0.1 },
+		glow = neon(accent),
+	})
+	local w, h, d = W * U, H * U, D * U
+	decal(model, Vector3.new(w - 0.6, h - 1.6, 0.02), CFrame.new(0, h * 0.42, -d / 2 - U - 0.02), Enum.NormalId.Front, "CHOPPED", C(40, 30, 30), {
+		lit = true,
+		size = UDim2.fromScale(0.95, 0.42),
+		position = UDim2.fromScale(0.5, 0.75),
+		rotation = -4,
+		stroke = false,
+	})
+	decal(model, Vector3.new(1.6, 1.4, 0.02), CFrame.new(-1.1, h * 0.62, -d / 2 - 0.02), Enum.NormalId.Front, "😐", Color3.new(1, 1, 1), { lit = true, size = UDim2.fromScale(1, 1), stroke = false })
+	decal(model, Vector3.new(0.02, 1.2, d - 0.8), CFrame.new(w / 2 + 0.02, h * 0.55, 0), Enum.NormalId.Right, "FRAGILE ⚠", C(210, 40, 40), { lit = true, size = UDim2.fromScale(0.95, 0.8), stroke = false })
+	return model, CrateModels.finish(model, { height = h, width = w, accent = accent, unit = U })
 end
 
--- Gym Rat: diamond-plate gym crate, rubber corners, glowing dumbbell badge.
+-- Gym Rat: steel gym crate, rubber corners, glowing dumbbell badge.
 function designs.Gym(): (Model, CrateInfo)
-	local green = C(90, 255, 120)
-	local b = newBuilder("GymCrate", green)
-	local W, H, D = 4.6, 4, 4
-	local steel = C(128, 136, 146)
-	local rubber = C(30, 32, 36)
-	b:box(Vector3.new(W, H, D), CFrame.new(0, H / 2, 0), steel, Enum.Material.DiamondPlate, { Name = "Body" })
-	for _, x in { -1, 1 } do
-		for _, z in { -1, 1 } do
-			b:box(Vector3.new(0.7, H + 0.2, 0.7), CFrame.new(x * W / 2, H / 2, z * D / 2), rubber, Enum.Material.Rubber)
+	local accent = C(90, 255, 120)
+	local W, H, D = 15, 13, 13
+	local g = Voxel.grid()
+	g:box(0, 0, 0, W - 1, H - 1, D - 1, "steel")
+	for _, y in { 2, H - 3 } do
+		g:box(-1, y, -1, W, y, D, "strap")
+	end
+	g:box(-1, 7, -1, W, 7, D, "glow") -- lid seam
+	g:box(-1, H, -1, W, H, D, "lid")
+	for _, x in { -1, W - 2 } do
+		for _, z in { -1, D - 2 } do
+			g:box(x, 0, z, x + 2, H, z + 2, "rubber")
 		end
 	end
-	-- Dark straps, and the lid seam glowing green.
-	for _, y in { 0.9, H - 0.55 } do
-		b:box(Vector3.new(W + 0.08, 0.4, D + 0.08), CFrame.new(0, y, 0), C(46, 50, 58), Enum.Material.Metal)
-	end
-	b:neon(Vector3.new(W + 0.12, 0.14, D + 0.12), CFrame.new(0, H - 0.95, 0))
-	b:box(Vector3.new(W + 0.1, 0.3, D + 0.1), CFrame.new(0, H + 0.05, 0), C(60, 66, 74), Enum.Material.Metal)
-	-- Badge: glowing ring, dark plate, and a chunky dumbbell across it.
-	local faceZ = -D / 2
-	local flat = CFrame.Angles(0, math.rad(90), 0) -- cylinder axis -> Z (pointing out of the front)
-	b:neonCyl(0.12, 2.5, CFrame.new(0, H * 0.45, faceZ - 0.06) * flat)
-	b:cyl(0.14, 2.2, CFrame.new(0, H * 0.45, faceZ - 0.1) * flat, C(28, 30, 36), Enum.Material.Metal)
-	local bz = faceZ - 0.55
-	local y = H * 0.45
-	b:cyl(2.3, 0.26, CFrame.new(0, y, bz), C(200, 205, 215), Enum.Material.Metal)
-	for _, x in { -1, 1 } do
-		b:cyl(0.3, 1.25, CFrame.new(x * 0.82, y, bz), C(20, 20, 24), Enum.Material.Rubber)
-		b:cyl(0.22, 0.95, CFrame.new(x * 1.08, y, bz), C(20, 20, 24), Enum.Material.Rubber)
-		b:cyl(0.12, 0.45, CFrame.new(x * 1.24, y, bz), C(200, 205, 215), Enum.Material.Metal)
-	end
-	-- Stencil label on the top strap.
-	local label = b:box(Vector3.new(W - 1.6, 0.4, 0.02), CFrame.new(0, H - 0.55, -D / 2 - 0.05), steel, nil, { Transparency = 1, CastShadow = false })
-	b:decal(label, Enum.NormalId.Front, "GYM RAT 💪", C(255, 255, 255), { size = UDim2.fromScale(1, 0.95), strokeThickness = 2 })
-	-- Vents and carry handles on the sides.
-	for _, x in { -1, 1 } do
-		for i = 0, 2 do
-			b:box(Vector3.new(0.06, 0.16, 2), CFrame.new(x * (W / 2 + 0.02), 1.6 + i * 0.35, 0), C(26, 28, 32), Enum.Material.Metal)
-		end
-		b:box(Vector3.new(0.3, 0.25, 1.8), CFrame.new(x * (W / 2 + 0.3), H - 1.4, 0), C(46, 50, 58), Enum.Material.Metal)
-		for _, z in { -0.8, 0.8 } do
-			b:box(Vector3.new(0.3, 0.25, 0.25), CFrame.new(x * (W / 2 + 0.15), H - 1.4, z), C(46, 50, 58), Enum.Material.Metal)
+	-- Badge on the front: neon frame, dark plate, chunky dumbbell.
+	for x = 3, 11 do
+		for y = 3, 9 do
+			local edge = x == 3 or x == 11 or y == 3 or y == 9
+			g:set(x, y, -1, if edge then "glow" else "plate")
 		end
 	end
-	return b:finish(H + 0.2, W)
+	g:box(5, 6, -2, 9, 6, -2, "chrome")
+	for _, x in { 4, 10 } do
+		g:box(x, 4, -2, x, 8, -2, "rubber")
+	end
+	for _, x in { 3, 11 } do
+		g:box(x, 5, -2, x, 7, -2, "rubber")
+	end
+	-- Carry handles on the sides.
+	for _, side in { { -1, -2 }, { W, W + 1 } } do
+		g:box(side[2], H - 4, 4, side[2], H - 4, 8, "strap")
+		g:set(side[1], H - 4, 4, "strap")
+		g:set(side[1], H - 4, 8, "strap")
+	end
+	local model = buildGrid(g, "GymCrate", W, D, {
+		steel = C(140, 150, 162),
+		strap = C(52, 56, 66),
+		lid = C(98, 106, 118),
+		rubber = C(32, 34, 40),
+		plate = C(26, 28, 34),
+		chrome = C(225, 230, 240),
+		glow = neon(accent),
+	})
+	local w, h, d = W * U, (H + 1) * U, D * U
+	decal(model, Vector3.new(w - 2, 0.32, 0.02), CFrame.new(0, (H - 3 + 0.5) * U, -d / 2 - U - 0.02), Enum.NormalId.Front, "GYM RAT 💪", Color3.new(1, 1, 1), {
+		size = UDim2.fromScale(1, 0.95),
+		strokeThickness = 2,
+	})
+	return model, CrateModels.finish(model, { height = h, width = w, accent = accent, unit = U, leakY = 7.5 * U })
 end
 
--- Sigma: obsidian chest with purple seams and a glowing moai sigil.
+-- Sigma: obsidian chest with purple seams, a glowing sigil and crystals.
 function designs.Sigma(): (Model, CrateInfo)
-	local purple = C(135, 70, 255)
-	local b = newBuilder("SigmaChest", purple)
-	local W, H, D = 4.8, 2.8, 3.4
-	local obsidian = C(26, 20, 36)
-	b:box(Vector3.new(W, H, D), CFrame.new(0, H / 2, 0), obsidian, Enum.Material.Basalt, { Name = "Body" })
-	b:cyl(W, D, CFrame.new(0, H, 0), C(36, 26, 52), Enum.Material.Slate) -- rounded lid
-	b:neon(Vector3.new(W + 0.1, 0.16, D + 0.1), CFrame.new(0, H, 0)) -- lid seam
-	for _, x in { -1, 1 } do
-		b:neonCyl(0.22, D + 0.1, CFrame.new(x * (W / 2 - 0.5), H, 0))
-		b:cyl(0.5, D + 0.06, CFrame.new(x * (W / 2 - 0.05), H, 0), C(14, 10, 20), Enum.Material.Metal)
-		for _, z in { -1, 1 } do
-			b:neon(Vector3.new(0.16, H - 0.2, 0.16), CFrame.new(x * (W / 2 + 0.03), H / 2, z * (D / 2 + 0.03)))
-			-- Stubby obsidian feet.
-			b:box(Vector3.new(0.7, 0.35, 0.7), CFrame.new(x * (W / 2 - 0.25), 0.17, z * (D / 2 - 0.25)), C(14, 10, 20), Enum.Material.Basalt)
+	local accent = C(135, 70, 255)
+	local W, H, D = 16, 9, 11
+	local g = Voxel.grid()
+	g:box(0, 1, 0, W - 1, H - 1, D - 1, "obsidian")
+	for _, x in { 0, W - 3 } do
+		for _, z in { 0, D - 3 } do
+			g:box(x, 0, z, x + 2, 0, z + 2, "feet")
 		end
 	end
-	-- Sigil: neon diamond outline, black plate, glowing moai.
-	local sigilCf = CFrame.new(0, H * 0.48, -D / 2) * CFrame.Angles(0, 0, math.rad(45))
-	b:neon(Vector3.new(1.75, 1.75, 0.1), sigilCf * CFrame.new(0, 0, -0.04))
-	local plate = b:box(Vector3.new(1.45, 1.45, 0.12), sigilCf * CFrame.new(0, 0, -0.1), C(10, 6, 16), Enum.Material.Glass)
-	local sigil = b:box(Vector3.new(1.6, 1.6, 0.02), CFrame.new(0, H * 0.48, -D / 2 - 0.18), obsidian, nil, { Transparency = 1, CastShadow = false })
-	b:decal(sigil, Enum.NormalId.Front, "🗿", C(255, 255, 255), { size = UDim2.fromScale(0.8, 0.8), stroke = false, brightness = 2.5 })
-	plate.Reflectance = 0.2
-	-- Purple crystals breaking out of the lid.
-	local crystal = C(150, 80, 255)
-	for _, spec in { { -1.2, 0.5, 18, 1.5 }, { 0.2, -0.2, -14, 1.9 }, { 1.4, 0.4, 25, 1.2 } } do
-		local x, z, tilt, h = spec[1], spec[2], spec[3], spec[4]
-		b:box(Vector3.new(0.55, h, 0.55), CFrame.new(x, H + D / 2 - 0.2, z) * CFrame.Angles(math.rad(tilt * 0.6), math.rad(45), math.rad(tilt)) * CFrame.new(0, h / 2 - 0.2, 0), crystal, Enum.Material.Glass, { Transparency = 0.15, Reflectance = 0.2 })
+	for _, x in { 0, W - 1 } do
+		for _, z in { 0, D - 1 } do
+			g:box(x, 1, z, x, H - 1, z, "glow")
+		end
 	end
-	return b:finish(H + D / 2 + 0.6, W)
+	g:box(-1, H, -1, W, H, D, "glow") -- lid seam
+	dome(g, 0, W - 1, H + 1, { 0, 0, 1, 2, 4 }, D, "lid")
+	for _, x in { 0, W - 1 } do
+		dome(g, x, x, H + 1, { 0, 0, 1, 2, 4 }, D, "trim")
+	end
+	-- Sigil: neon diamond outline round a dark glass plate, on the front.
+	for x = 2, W - 3 do
+		for y = 1, H - 1 do
+			local dist = math.abs(x - 7.5) + math.abs(y - 4.5)
+			if dist < 3 then
+				g:set(x, y, -1, "plate")
+			elseif dist < 4 then
+				g:set(x, y, -1, "glow")
+			end
+		end
+	end
+	-- Crystals breaking out of the lid.
+	for _, c in { { 3, 5, 3 }, { 8, 4, 5 }, { 12, 6, 2 } } do
+		local x, z, h = c[1], c[2], c[3]
+		g:box(x, H + 5, z, x + 1, H + 4 + h, z + 1, "crystal")
+		g:set(x, H + 5 + h, z, "crystal")
+	end
+	local model = buildGrid(g, "SigmaChest", W, D, {
+		obsidian = C(30, 22, 44),
+		feet = C(14, 10, 22),
+		lid = C(44, 30, 66),
+		trim = C(18, 12, 28),
+		plate = { color = C(12, 8, 20), reflectance = 0.2 },
+		crystal = { color = C(160, 95, 255), material = GLASS, transparency = 0.12, reflectance = 0.2 },
+		glow = neon(accent),
+	})
+	local d = D * U
+	decal(model, Vector3.new(1.4, 1.4, 0.02), CFrame.new(0, 5 * U, -d / 2 - U - 0.02), Enum.NormalId.Front, "🗿", Color3.new(1, 1, 1), {
+		size = UDim2.fromScale(0.85, 0.85),
+		stroke = false,
+		brightness = 2.5,
+	})
+	return model, CrateModels.finish(model, { height = (H + 6) * U, width = W * U, accent = accent, unit = U, leakY = (H + 0.5) * U })
 end
 
 -- Mogger: crimson royal chest, gold bands, crown on top, pink gems.
 function designs.Mogger(): (Model, CrateInfo)
-	local pink = C(255, 90, 210)
-	local b = newBuilder("MoggerChest", pink)
-	local W, H, D = 5, 2.8, 3.6
-	local crimson = C(165, 18, 42)
-	local gold = C(255, 196, 56)
-	b:box(Vector3.new(W, H, D), CFrame.new(0, H / 2, 0), crimson, Enum.Material.Fabric, { Name = "Body" })
-	b:cyl(W, D, CFrame.new(0, H, 0), crimson, Enum.Material.Fabric) -- rounded lid
-	b:box(Vector3.new(W + 0.14, 0.4, D + 0.14), CFrame.new(0, 0.2, 0), gold, Enum.Material.Metal, { Reflectance = 0.25 })
-	b:neon(Vector3.new(W + 0.12, 0.16, D + 0.12), CFrame.new(0, H, 0)) -- lid seam
-	for _, x in { -1, 1 } do
-		for _, bx in { 1.75, W / 2 - 0.12 } do
-			b:box(Vector3.new(0.42, H, D + 0.08), CFrame.new(x * bx, H / 2, 0), gold, Enum.Material.Metal, { Reflectance = 0.25 })
-			b:cyl(0.42, D + 0.12, CFrame.new(x * bx, H, 0), gold, Enum.Material.Metal)
+	local accent = C(255, 90, 210)
+	local W, H, D = 17, 9, 12
+	local g = Voxel.grid()
+	g:box(0, 1, 0, W - 1, H - 1, D - 1, "crimson")
+	g:box(-1, 0, -1, W, 0, D, "gold")
+	g:box(-1, H, -1, W, H, D, "glow") -- lid seam
+	local insets = { 0, 0, 1, 2, 4 }
+	dome(g, 0, W - 1, H + 1, insets, D, "crimson")
+	for _, x in { 0, 4, W - 5, W - 1 } do
+		g:box(x, 1, -1, x, H - 1, D, "gold")
+		for i, inset in insets do
+			g:box(x, H + i, inset - 1, x, H + i, D - inset, "gold")
 		end
-		-- Gem studs on the front corners.
-		b:neon(Vector3.one * 0.5, CFrame.new(x * 1.75, H * 0.5, -D / 2 - 0.1), pink, Enum.PartType.Ball)
 	end
-	-- Gold lock plate with a keyhole.
-	b:box(Vector3.new(1.1, 1.3, 0.2), CFrame.new(0, H - 0.35, -D / 2 - 0.08), gold, Enum.Material.Metal, { Reflectance = 0.3 })
-	b:ball(0.3, CFrame.new(0, H - 0.2, -D / 2 - 0.16), OUTLINE)
-	b:box(Vector3.new(0.14, 0.4, 0.1), CFrame.new(0, H - 0.45, -D / 2 - 0.16), OUTLINE)
-	-- Crown sitting on the lid.
-	local top = H + D / 2
-	local crownY = top + 0.15
-	b:disc(0.55, 2.0, CFrame.new(0, crownY + 0.2, 0), gold, Enum.Material.Metal)
-	b:neonCyl(0.14, 2.05, CFrame.new(0, crownY + 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)), pink)
-	for i = 0, 4 do
-		local a = i / 5 * math.pi * 2
-		local cf = CFrame.new(math.cos(a) * 0.78, crownY + 0.75, math.sin(a) * 0.78) * CFrame.Angles(0, -a, 0)
-		b:wedge(Vector3.new(0.3, 0.75, 0.32), cf * CFrame.new(0, 0, -0.16) * CFrame.Angles(0, math.rad(180), 0), gold, Enum.Material.Metal)
-		b:wedge(Vector3.new(0.3, 0.75, 0.32), cf * CFrame.new(0, 0, 0.16), gold, Enum.Material.Metal)
-		b:neon(Vector3.one * 0.3, CFrame.new(math.cos(a) * 0.78, crownY + 1.22, math.sin(a) * 0.78), C(255, 255, 255), Enum.PartType.Ball)
+	-- Lock plate + keyhole, pink gem studs.
+	g:box(7, 4, -1, 9, H - 1, -1, "gold")
+	g:box(8, 5, -1, 8, 6, -1, "outline")
+	for _, x in { 2, W - 3 } do
+		g:box(x, 4, -1, x, 5, -1, "glow")
 	end
-	return b:finish(crownY + 1.4, W)
+	-- Crown on the lid.
+	local top = H + #insets + 1
+	for y = top, top + 1 do
+		for x = 5, 11 do
+			for z = 3, 8 do
+				if x == 5 or x == 11 or z == 3 or z == 8 then
+					g:set(x, y, z, if y == top then "glow" else "gold")
+				end
+			end
+		end
+	end
+	for _, p in { { 5, 3 }, { 11, 3 }, { 5, 8 }, { 11, 8 }, { 8, 3 }, { 8, 8 } } do
+		g:box(p[1], top + 2, p[2], p[1], top + 3, p[2], "gold")
+		g:set(p[1], top + 4, p[2], "tip")
+	end
+	local model = buildGrid(g, "MoggerChest", W, D, {
+		crimson = C(178, 22, 48),
+		gold = { color = C(255, 198, 52), reflectance = 0.1 },
+		outline = C(20, 12, 18),
+		tip = { color = Color3.new(1, 1, 1), material = NEON, jitter = 0 },
+		glow = neon(accent),
+	})
+	return model, CrateModels.finish(model, { height = (top + 5) * U, width = W * U, accent = accent, unit = U, leakY = (H + 0.5) * U })
 end
 
 -- Premium: a gold-topped crystal capsule on a gold pedestal, diamonds orbiting.
 function designs.Premium(): (Model, CrateInfo)
-	local gold = C(255, 205, 70)
-	local cyan = C(120, 230, 255)
-	local b = newBuilder("PremiumCapsule", gold)
-	b:disc(0.5, 4, CFrame.new(0, 0.25, 0), gold, Enum.Material.Metal)
-	b:disc(0.35, 3.3, CFrame.new(0, 0.65, 0), C(30, 26, 44), Enum.Material.Marble)
-	b:neonCyl(0.1, 4.05, CFrame.new(0, 0.48, 0) * CFrame.Angles(0, 0, math.rad(90)), cyan)
-	local R = 1.25
-	-- Lower half: glass with a glowing core inside.
-	b:ball(R * 2, CFrame.new(0, 1.65, 0), cyan, Enum.Material.Glass, { Transparency = 0.45, Reflectance = 0.25, CastShadow = false })
-	b:disc(1, R * 2, CFrame.new(0, 2.15, 0), cyan, Enum.Material.Glass).Transparency = 0.45
-	b:neon(Vector3.one * 1.3, CFrame.new(0, 1.95, 0), cyan, Enum.PartType.Ball)
-	b:neon(Vector3.new(0.7, 0.7, 0.7), CFrame.new(0, 1.95, 0) * CFrame.Angles(math.rad(45), math.rad(45), 0), C(255, 255, 255))
-	-- Upper half: polished gold.
-	b:disc(1, R * 2, CFrame.new(0, 3.15, 0), gold, Enum.Material.Foil)
-	b:ball(R * 2, CFrame.new(0, 3.65, 0), gold, Enum.Material.Foil)
-	-- Glowing equator band + a gem on top.
-	b:neonCyl(0.28, R * 2 + 0.16, CFrame.new(0, 2.65, 0) * CFrame.Angles(0, 0, math.rad(90)), C(255, 240, 160))
-	b:box(Vector3.new(0.6, 0.6, 0.6), CFrame.new(0, 5, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)), cyan, Enum.Material.Glass, { Reflectance = 0.3 })
-	b:neon(Vector3.new(0.2, 0.5, 0.2), CFrame.new(0, 4.75, 0), cyan)
+	local accent = C(255, 205, 70)
+	local g = Voxel.grid()
+	local cx, cz = 7, 7 -- centre cell (odd-width discs)
+	g:cylinder(cx, cz, 0, 0, 6, "gold")
+	g:cylinder(cx, cz, 1, 1, 6.5, "cyanGlow")
+	g:cylinder(cx, cz, 2, 2, 5, "marble")
+	-- (Few distinct radii so the greedy merge keeps this under 80 parts.)
+	g:cylinder(cx, cz, 3, 3, 3.2, "glass")
+	g:cylinder(cx, cz, 4, 6, 4.6, "glass")
+	g:box(cx - 1, 4, cz - 1, cx + 1, 6, cz + 1, "coreGlow") -- glowing core inside the glass
+	g:cylinder(cx, cz, 7, 7, 5.3, "glow") -- equator band
+	g:cylinder(cx, cz, 8, 10, 4.6, "gold")
+	g:cylinder(cx, cz, 11, 11, 3.2, "gold")
+	g:box(cx, 12, cz, cx, 12, cz, "cyanGlow")
+	g:box(cx - 1, 14, cz, cx + 1, 14, cz, "gem")
+	g:box(cx, 14, cz - 1, cx, 14, cz + 1, "gem")
+	g:box(cx, 13, cz, cx, 15, cz, "gem")
 	-- Three diamonds hovering round it.
 	for i = 0, 2 do
 		local a = i / 3 * math.pi * 2 + 0.5
-		b:box(Vector3.new(0.6, 0.85, 0.6), CFrame.new(math.cos(a) * 2.3, 2.4 + i * 0.35, math.sin(a) * 2.3) * CFrame.Angles(math.rad(45), a, math.rad(45)), cyan, Enum.Material.Glass, { Transparency = 0.15, Reflectance = 0.3 })
+		local x, z = cx + math.round(math.cos(a) * 9), cz + math.round(math.sin(a) * 9)
+		local y = 6 + i
+		g:box(x, y - 1, z, x, y + 1, z, "gem")
+		g:set(x - 1, y, z, "gem")
+		g:set(x + 1, y, z, "gem")
 	end
-	return b:finish(5.3, 4)
+	local model = g:build({
+		name = "PremiumCapsule",
+		unit = U,
+		origin = CFrame.new(-(cx + 0.5) * U, 0, -(cz + 0.5) * U),
+		collide = false,
+		palette = {
+			gold = { color = C(255, 200, 60), reflectance = 0.12 },
+			marble = C(34, 30, 50),
+			glass = { color = C(130, 230, 255), material = GLASS, transparency = 0.45, reflectance = 0.2, jitter = 0 },
+			coreGlow = { color = C(200, 250, 255), material = NEON, jitter = 0 },
+			cyanGlow = { color = C(120, 230, 255), material = NEON, jitter = 0 },
+			gem = { color = C(120, 230, 255), material = GLASS, transparency = 0.1, reflectance = 0.3, jitter = 0 },
+			glow = neon(C(255, 240, 160)),
+		},
+	})
+	return model, CrateModels.finish(model, { height = 16 * U, width = 13 * U, accent = accent, unit = U, leakY = 7.5 * U })
 end
 
 CrateModels.designs = designs

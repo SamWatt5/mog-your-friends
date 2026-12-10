@@ -56,7 +56,7 @@ type Module = { run: (ctx: Context) -> number }
 -- choice is deterministic per run and needs no server change. A variant
 -- module may export `title` / `hint` to replace TaskConfig's qte text.
 local MODULES: { [string]: { string } } = {
-	jaw_reps = { "ChewRhythm", "JawlineSlice" },
+	jaw_reps = { "ChewRhythm" }, -- JawlineSlice removed: Sam found it confusing
 	mewing = { "TonguePosture", "MewStack" },
 	skincare = { "PimplePopper", "RoutineRush" },
 	gym = { "PRAttempt", "RepRhythm" },

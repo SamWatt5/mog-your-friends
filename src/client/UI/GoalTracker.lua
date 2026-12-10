@@ -4,8 +4,7 @@
 --   1. a finished quest to claim               -> CLAIM (opens Quests)
 --   2. a better zone is unlocked, you're in hub -> SHOW ME (beam to its pad)
 --   3. you can afford a capsule                 -> HATCH (opens Capsules)
---   4. a task is off cooldown                   -> points at the task bar
---   5. everything cooling down                  -> suggests pets/spin, with timer
+-- Otherwise it hides: routine tasks never get a nag (Sam's feedback).
 -- A second line always shows progress to the next tier and what it unlocks.
 -- Hidden while the tutorial card is showing or a minigame is open.
 
@@ -141,7 +140,7 @@ end
 
 type Goal = { text: string, button: string?, action: (() -> ())?, color: Color3 }
 
-local function pickGoal(): Goal
+local function pickGoal(): Goal?
 	if questClaimable then
 		return {
 			text = "📜 Quest complete - claim your reward!",
@@ -192,31 +191,7 @@ local function pickGoal(): Goal
 		end
 	end
 
-	local now = os.clock()
-	local soonest, soonestDef = math.huge, nil
-	for _, def in taskList() do
-		local at = readyAt[def.id] or 0
-		if at <= now then
-			return {
-				text = ("%s %s is ready - tap it on the bar below!"):format(def.icon, def.name),
-				color = UITheme.Colors.Violet,
-			}
-		elseif at < soonest then
-			soonest, soonestDef = at, def
-		end
-	end
-	local wait = if soonestDef then math.ceil(soonest - now) else 0
-	return {
-		text = ("⏳ %s ready in %s - check your pets or spin!"):format(
-			if soonestDef then soonestDef.name else "Next task",
-			Format.duration(wait)
-		),
-		button = "PETS",
-		action = function()
-			Panels.open("Pets")
-		end,
-		color = UITheme.Colors.TextSecondary,
-	}
+	return nil
 end
 
 ---------------------------------------------------------------- ui
@@ -296,6 +271,12 @@ function GoalTracker.init(screenGui: ScreenGui)
 		end
 
 		local goal = pickGoal()
+		if not goal then
+			-- Nothing worth interrupting for: routine tasks don't need a nag.
+			root.Visible = false
+			lastText = ""
+			return
+		end
 		if goal.text ~= lastText then
 			lastText = goal.text
 			Kit.pop(root, 0.92)

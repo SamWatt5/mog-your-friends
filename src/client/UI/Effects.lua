@@ -22,6 +22,12 @@ local bannerQueue: { { text: string, color: Color3 } } = {}
 local bannerBusy = false
 local banner: TextLabel
 
+-- Responsive bits, pushed by UI/Layout (Effects.setLayout); defaults = 1080p.
+local bannerY = 84
+local toastMax = 5
+local toastTextSize = 16
+local toastOrder = 0
+
 local TOAST_COLORS = {
 	info = UITheme.Colors.Violet,
 	success = UITheme.Colors.Success,
@@ -31,8 +37,10 @@ local TOAST_COLORS = {
 
 function Effects.toast(text: string, kind: string?)
 	local color = TOAST_COLORS[kind or "info"] or UITheme.Colors.Violet
+	toastOrder += 1
 	local toast = Kit.new("Frame", {
 		Name = "Toast",
+		LayoutOrder = toastOrder,
 		Size = UDim2.fromOffset(310, 54),
 		BackgroundTransparency = 0.05,
 		BackgroundColor3 = UITheme.Colors.Background,
@@ -60,14 +68,29 @@ function Effects.toast(text: string, kind: string?)
 		Size = UDim2.new(1, -50, 1, -12),
 		Position = UDim2.fromOffset(36, 6),
 		Text = text,
-		TextSize = 16,
+		TextSize = toastTextSize,
+		TextScaled = true,
 		TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Font = UITheme.Fonts.Display,
 		ZIndex = 81,
 		Parent = toast,
 	})
+	Kit.new("UITextSizeConstraint", { MaxTextSize = toastTextSize, MinTextSize = 8, Parent = label })
 	Kit.textStroke(label, 2)
+	-- Small screens only have room for a couple: drop the oldest.
+	local live = {}
+	for _, child in toastStack:GetChildren() do
+		if child.Name == "Toast" and child:IsA("GuiObject") and child.Parent then
+			table.insert(live, child)
+		end
+	end
+	table.sort(live, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	for i = 1, #live - toastMax do
+		live[i]:Destroy()
+	end
 	Kit.pop(toast, 0.5)
 	Sound.play(kind == "error" and "error" or "notify")
 	task.delay(3, function()
@@ -86,7 +109,9 @@ function Effects.toast(text: string, kind: string?)
 		local fade = TweenService:Create(toast, info, { BackgroundTransparency = 1 })
 		fade:Play()
 		fade.Completed:Wait()
-		toast:Destroy()
+		if toast.Parent then
+			toast:Destroy()
+		end
 	end)
 end
 
@@ -100,7 +125,7 @@ local function showNextBanner()
 	banner.TextColor3 = entry.color
 	banner.Position = UDim2.new(0.5, 0, 0, -60)
 	banner.Visible = true
-	TweenService:Create(banner, TweenInfo.new(0.4, Enum.EasingStyle.Back), { Position = UDim2.new(0.5, 0, 0, 84) }):Play()
+	TweenService:Create(banner, TweenInfo.new(0.4, Enum.EasingStyle.Back), { Position = UDim2.new(0.5, 0, 0, bannerY) }):Play()
 	task.delay(4, function()
 		local out = TweenService:Create(banner, TweenInfo.new(0.3), { Position = UDim2.new(0.5, 0, 0, -60) })
 		out:Play()
@@ -152,34 +177,39 @@ function Effects.celebrate(title: string, subtitle: string, color: Color3, sound
 		ZIndex = 95,
 		Parent = screenGui,
 	})
+	-- Scale-sized with capped TextScaled so it fits a 360px-tall phone too.
 	local titleLabel = Kit.label({
-		Size = UDim2.new(1, 0, 0, 90),
+		Size = UDim2.new(0.92, 0, 0.2, 0),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.42),
 		Text = title,
 		TextSize = 84,
+		TextScaled = true,
 		Font = UITheme.Fonts.Display,
 		TextColor3 = Color3.new(1, 1, 1),
 		ZIndex = 96,
 		Parent = overlay,
 	})
+	Kit.new("UITextSizeConstraint", { MaxTextSize = 84, Parent = titleLabel })
 	Kit.textStroke(titleLabel, 6, UITheme.Colors.Outline)
 	Kit.new("UIGradient", {
 		Color = ColorSequence.new(Color3.new(1, 1, 1), color),
 		Rotation = 90,
 		Parent = titleLabel,
 	})
-	Kit.label({
-		Size = UDim2.new(1, 0, 0, 40),
+	local subtitleLabel = Kit.label({
+		Size = UDim2.new(0.92, 0, 0.09, 0),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.53),
+		Position = UDim2.fromScale(0.5, 0.55),
 		Text = subtitle,
 		TextSize = 30,
+		TextScaled = true,
 		Font = UITheme.Fonts.Display,
 		TextColor3 = Color3.new(1, 1, 1),
 		ZIndex = 96,
 		Parent = overlay,
 	})
+	Kit.new("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 12, Parent = subtitleLabel })
 	for _, label in overlay:GetChildren() do
 		if label:IsA("TextLabel") and not label:FindFirstChildOfClass("UIStroke") then
 			Kit.textStroke(label, 3)
@@ -279,6 +309,25 @@ function Effects.init(gui: ScreenGui)
 		local modeName = mode == "rhythm" and "a Rhythm Battle" or "a Stare-Down"
 		Effects.toast(("%s challenged you to %s! Walk up and accept."):format(name, modeName), "reward")
 	end)
+end
+
+-- Called by UI/Layout on every re-layout: toast column position/scale and
+-- how many fit, the announcement banner's drop-in height and scale.
+function Effects.setLayout(m: any)
+	if not toastStack then
+		return
+	end
+	local toasts = m.toasts
+	toastStack.AnchorPoint = Vector2.new(1, 0)
+	toastStack.Position = UDim2.fromOffset(toasts.right, toasts.top)
+	local scale = toastStack:FindFirstChildOfClass("UIScale") or Kit.new("UIScale", { Parent = toastStack })
+	scale.Scale = toasts.scale
+	toastMax = toasts.maxCount
+	toastTextSize = toasts.textSize
+	bannerY = m.announce.y
+	local bannerScale = banner:FindFirstChildOfClass("UIScale") or Kit.new("UIScale", { Parent = banner })
+	banner:SetAttribute("BaseScale", m.announce.scale)
+	bannerScale.Scale = m.announce.scale
 end
 
 -- Shared helper for anything that earns: floats +Clout / +Mog over a GUI.

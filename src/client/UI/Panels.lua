@@ -20,29 +20,95 @@ function Panels.init(gui: ScreenGui)
 	screenGui = gui
 end
 
--- Space reserved for the HUD (top) and TaskBar (bottom) so panels sit between them.
+-- Fallback reserves (before UI/Layout runs): HUD on top, TaskBar below,
+-- menu columns on both sides.
 local TOP_RESERVED = 84
 local BOTTOM_RESERVED = 140
 local LEFT_RESERVED = 110 -- menu column
 local HEADER_OVERHANG = 26 -- title ribbon + close button poke out above the frame
+local MIN_SCALE = 0.45
+-- Below this fit (normal reserves), a panel may cover the HUD/TaskBar
+-- instead: panels are modal and draw above them (ZIndex 20).
+local COMPACT_BELOW = 0.85
+
+type Reserve = { top: number, bottom: number, left: number, right: number }
+
+local layout: any = nil -- latest UI/Layout metrics
+local fitters: { () -> () } = {}
+
+local function screenSize(): Vector2
+	if screenGui and screenGui.AbsoluteSize.X > 1 then
+		return screenGui.AbsoluteSize
+	end
+	return workspace.CurrentCamera.ViewportSize
+end
+
+local function fitIn(size: Vector2, view: Vector2, r: Reserve): number
+	local freeHeight = view.Y - r.top - r.bottom
+	local freeWidth = view.X - r.left - r.right
+	return math.min(freeHeight / (size.Y + HEADER_OVERHANG), freeWidth / size.X)
+end
+
+-- Picks the reserves for a panel of `size`: the normal ones, or on short
+-- screens the compact ones (still below Roblox's topbar buttons if the
+-- panel is wide enough to reach them).
+local function chooseReserve(size: Vector2, view: Vector2): (Reserve, number)
+	if not layout then
+		local r = { top = TOP_RESERVED, bottom = BOTTOM_RESERVED, left = LEFT_RESERVED, right = LEFT_RESERVED }
+		return r, fitIn(size, view, r)
+	end
+	local p = layout.panels
+	local normal: Reserve = p.normal
+	local fitted = fitIn(size, view, normal)
+	if fitted >= COMPACT_BELOW then
+		return normal, fitted
+	end
+	local compact: Reserve = table.clone(p.compact)
+	local compactFit = fitIn(size, view, compact)
+	local halfWidth = size.X * math.clamp(compactFit, MIN_SCALE, 1) / 2
+	local insets = layout.insets
+	if view.X / 2 - halfWidth < insets.topbarMinX + 4 or view.X / 2 + halfWidth > insets.topbarMaxX - 4 then
+		compact.top = p.compactBelowTopbar
+		compactFit = fitIn(size, view, compact)
+	end
+	if compactFit > fitted then
+		return compact, compactFit
+	end
+	return normal, fitted
+end
 
 -- Scales a panel down (never up) to fit the free area of the screen, and
--- re-fits whenever the window resizes.
+-- re-fits whenever the window resizes / UI/Layout re-runs.
 local function fitToScreen(frame: Frame, size: Vector2)
 	local scale = Kit.new("UIScale", { Parent = frame })
 	local function fit()
-		local viewport = workspace.CurrentCamera.ViewportSize
-		local freeHeight = viewport.Y - TOP_RESERVED - BOTTOM_RESERVED
-		local freeWidth = viewport.X - LEFT_RESERVED * 2
-		local fullHeight = size.Y + HEADER_OVERHANG
-		local fitted = math.clamp(math.min(freeHeight / fullHeight, freeWidth / size.X), 0.5, 1)
+		local view = screenSize()
+		local reserve, fitted = chooseReserve(size, view)
+		fitted = math.clamp(fitted, MIN_SCALE, 1)
 		scale.Scale = fitted
 		frame:SetAttribute("BaseScale", fitted) -- Kit.pop animates back to this
 		-- Centre the frame plus its overhanging ribbon in the free area.
-		frame.Position = UDim2.fromOffset(viewport.X / 2, TOP_RESERVED + freeHeight / 2 + HEADER_OVERHANG * fitted / 2)
+		local freeHeight = view.Y - reserve.top - reserve.bottom
+		local centerX = reserve.left + (view.X - reserve.left - reserve.right) / 2
+		frame.Position = UDim2.fromOffset(centerX, reserve.top + freeHeight / 2 + HEADER_OVERHANG * fitted / 2)
 	end
 	fit()
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	table.insert(fitters, fit)
+	if not layout then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			if not layout then
+				fit()
+			end
+		end)
+	end
+end
+
+-- Called by UI/Layout with fresh metrics; re-fits every panel.
+function Panels.setLayout(metrics: any)
+	layout = metrics
+	for _, fit in fitters do
+		fit()
+	end
 end
 
 -- Creates the modal shell; returns the frame and its content area.

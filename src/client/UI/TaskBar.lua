@@ -142,7 +142,10 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 	}, UITheme.Tags.PrimaryButton)
 	Kit.stroke(card, UITheme.Colors.Magenta, 2, 0.4)
 
+	-- Icon/TaskName sizes are re-tuned by UI/Layout on small screens (cards
+	-- are scaled through their UIScale; names stay readable).
 	Kit.label({
+		Name = "Icon",
 		Size = UDim2.new(1, 0, 0, 44),
 		Position = UDim2.fromOffset(0, 8),
 		Text = icon,
@@ -151,6 +154,7 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		Parent = card,
 	})
 	Kit.label({
+		Name = "TaskName",
 		Size = UDim2.new(1, -8, 0, 30),
 		Position = UDim2.new(0, 4, 1, -36),
 		Text = def.name,

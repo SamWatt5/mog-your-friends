@@ -11,6 +11,7 @@ ModuleScript that `client/init.client.lua` can `require`.
 - `Menu` — left column of buttons that toggle panels, with "!" badges.
 - `Effects` — toasts (`Notify`), shout-out banner (`Announce`), floating +numbers, tier-up/ascend celebrations.
 - `HUD`, `TaskBar`, `HatchReveal`, `EventBanner` (server event pill under the HUD) — always-on pieces.
+- `Layout` — responsive controller (runs last in `init.lua`): sizes/places HUD, EventBanner, Menu/SideMenu (1-3 column grid), TaskBar, toasts, panels and the minigame window from the ScreenGui's AbsoluteSize + `GuiService.TopbarInset`, and re-runs on resize/rotation. New always-on UI should read `Layout.get()` / `Layout.onChanged(cb)` instead of hard-coding pixel positions; buttons must stay >= 44px and text >= 12px after scaling (`Layout.textSize`).
 - `CapsulePanel`, `InventoryPanel`, `RewardsPanel`, `AscendPanel`, `ShopPanel`, `LeaderboardPanel`, `QuestPanel` — the panels.
 - `BattlePrompt`, `TradingPanel` — event-driven popups.
 

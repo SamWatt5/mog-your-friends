@@ -67,6 +67,16 @@ local Minigames = {}
 
 local screenGui: ScreenGui? = nil
 local active = false
+local layout: any = nil -- UI/Layout metrics (Minigames.setLayout)
+local relayout: (() -> ())? = nil -- re-fits the open window
+
+-- Called by UI/Layout on every re-layout (rotation / resize).
+function Minigames.setLayout(metrics: any)
+	layout = metrics
+	if relayout then
+		relayout()
+	end
+end
 
 -- Art ids (optional module; any missing entry falls back to shapes/emoji).
 local artIds: { [string]: string? } = {}
@@ -323,12 +333,12 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 	}, UITheme.Tags.Panel)
 	Kit.corner(window, 18)
 	Kit.stroke(window, UITheme.Colors.Magenta, 3, 0.15)
-	Kit.new("UIAspectRatioConstraint", { AspectRatio = 1.15, Parent = window })
-	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(640, 560), Parent = window })
+	local aspect = Kit.new("UIAspectRatioConstraint", { AspectRatio = 1.15, Parent = window })
+	local maxSize = Kit.new("UISizeConstraint", { MaxSize = Vector2.new(640, 560), Parent = window })
 	Kit.pop(window, 0.6)
 	Sound.play("open")
 
-	bigLabel({
+	local titleLabel = bigLabel({
 		Name = "Title",
 		Size = UDim2.new(1, -70, 0, 34),
 		Position = UDim2.fromOffset(16, 10),
@@ -338,7 +348,7 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = window,
 	})
-	Kit.label({
+	local hintLabel = Kit.label({
 		Name = "Hint",
 		Size = UDim2.new(1, -70, 0, 20),
 		Position = UDim2.fromOffset(16, 44),
@@ -415,6 +425,63 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 		ClipsDescendants = true,
 		Parent = window,
 	})
+
+	-- Short screens (phones in landscape): a wide window using nearly the
+	-- full height, with a tighter header, so the play area stays big. It
+	-- stays clear of Roblox's topbar buttons; re-fits on rotation/resize.
+	local windowHome = UDim2.fromScale(0.5, 0.5) -- where shakes settle back to
+	local function fitWindow()
+		local view = overlay.AbsoluteSize
+		local compact = view.Y > 1 and view.Y < 520
+		if not compact then
+			window.Size = UDim2.fromScale(0.94, 0.86)
+			windowHome = UDim2.fromScale(0.5, 0.5)
+			window.Position = windowHome
+			aspect.Parent = window
+			maxSize.MaxSize = Vector2.new(640, 560)
+			titleLabel.Size = UDim2.new(1, -70, 0, 34)
+			titleLabel.Position = UDim2.fromOffset(16, 10)
+			hintLabel.Size = UDim2.new(1, -70, 0, 20)
+			hintLabel.Position = UDim2.fromOffset(16, 44)
+			status.Position = UDim2.new(1, -16, 0, 44)
+			timerBack.Position = UDim2.fromOffset(16, 72)
+			area.Size = UDim2.new(1, -24, 1, -98)
+			area.Position = UDim2.fromOffset(12, 88)
+			return
+		end
+		local insets = layout and layout.insets
+		local topbar = if insets then insets.topbarHeight else 0
+		local minX = if insets then insets.topbarMinX else 0
+		local maxX = if insets then insets.topbarMaxX else view.X
+		-- Full height if the window fits between the topbar buttons, else below them.
+		local halfFree = math.min(view.X / 2 - minX, maxX - view.X / 2) - 6
+		local height = view.Y - 12
+		local width = math.min(height * 1.5, view.X - 16, 640)
+		if width / 2 > halfFree then
+			if halfFree * 2 >= height * 1.15 then
+				width = halfFree * 2
+			else
+				height = view.Y - topbar - 8
+				width = math.min(height * 1.5, view.X - 16, 640)
+			end
+		end
+		aspect.Parent = nil
+		maxSize.MaxSize = Vector2.new(math.huge, math.huge)
+		window.Size = UDim2.fromOffset(math.floor(width), math.floor(height))
+		windowHome = UDim2.new(0.5, 0, 0.5, if height < view.Y - 12 then topbar / 2 else 0)
+		window.Position = windowHome
+		titleLabel.Size = UDim2.new(1, -70, 0, 26)
+		titleLabel.Position = UDim2.fromOffset(14, 6)
+		hintLabel.Size = UDim2.new(1, -190, 0, 16)
+		hintLabel.Position = UDim2.fromOffset(14, 33)
+		status.Position = UDim2.new(1, -14, 0, 31)
+		timerBack.Position = UDim2.fromOffset(14, 53)
+		area.Size = UDim2.new(1, -20, 1, -70)
+		area.Position = UDim2.fromOffset(10, 64)
+	end
+	fitWindow()
+	relayout = fitWindow
+	local resizeConnection = overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitWindow)
 
 	-- Transparent tap pad on top of the play area (modules may disable it).
 	local pad = Kit.new("TextButton", {
@@ -529,16 +596,15 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 			task.spawn(function()
 				while os.clock() < endsAt and token == shakeToken and window.Parent do
 					local falloff = (endsAt - os.clock()) / (duration or 0.3)
-					window.Position = UDim2.new(
-						0.5,
-						math.random(-100, 100) / 100 * intensity * falloff,
-						0.5,
-						math.random(-100, 100) / 100 * intensity * falloff
-					)
+					window.Position = windowHome
+						+ UDim2.fromOffset(
+							math.random(-100, 100) / 100 * intensity * falloff,
+							math.random(-100, 100) / 100 * intensity * falloff
+						)
 					RunService.Heartbeat:Wait()
 				end
 				if token == shakeToken then
-					window.Position = UDim2.fromScale(0.5, 0.5)
+					window.Position = windowHome
 				end
 			end)
 		end,
@@ -710,6 +776,8 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 	end
 	TweenService:Create(overlay, TweenInfo.new(0.18), { BackgroundTransparency = 1 }):Play()
 	task.wait(0.2)
+	resizeConnection:Disconnect()
+	relayout = nil
 	overlay:Destroy()
 	active = false
 	return score

@@ -21,6 +21,7 @@ local MogOffConfig = require(ReplicatedStorage.Shared.Config.MogOffConfig)
 
 local Kit = require(script.Parent.Parent.UI.Kit)
 local Effects = require(script.Parent.Parent.UI.Effects)
+local Layout = require(script.Parent.Parent.UI.Layout)
 local Sound = require(script.Parent.Parent.Sound)
 
 local MogOff = {}
@@ -41,6 +42,9 @@ local MAX_NUMBERS = 28
 local CLICK_MIN_GAP = 1 / 10 -- client-side cap; the server enforces 8/s anyway
 
 local state: { [string]: any } = { phase = nil, hp = 0, maxHp = 1, endsAt = 0 }
+local boardHidden = false -- short screens (phones): no room for the contributor list
+local BAR_HEIGHT = 84
+local BAR_HEIGHT_COMPACT = 62 -- no taunt line
 
 ---------------------------------------------------------------------------
 -- Screen UI
@@ -50,7 +54,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "MogOffUI"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.DisplayOrder = 3
+gui.DisplayOrder = -1 -- below MogUI so open panels and minigames cover the fight UI
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Enabled = false
 gui.Parent = playerGui
@@ -557,7 +561,7 @@ stateRemote.OnClientEvent:Connect(function(payload)
 	if phase == nil then
 		bubble.Enabled = false
 	end
-	board.Visible = phase == "fight" or phase == "victory" or phase == "defeat"
+	board.Visible = (phase == "fight" or phase == "victory" or phase == "defeat") and not boardHidden
 	setTop(payload.top)
 	setHp(state.hp, state.maxHp, phase ~= lastPhase)
 
@@ -661,8 +665,98 @@ mogButton.Activated:Connect(function()
 	clickRemote:FireServer()
 	Sound.play("click")
 	Kit.pop(mogButton, 0.85)
-	Effects.floatText("MOG!", COLORS.Gold, UDim2.new(1, -110 + math.random(-30, 30), 0.66, -80))
+	local center = mogButton.AbsolutePosition + mogButton.AbsoluteSize / 2
+	Effects.floatText(
+		"MOG!",
+		COLORS.Gold,
+		UDim2.fromOffset(center.X + math.random(-30, 30), center.Y - mogButton.AbsoluteSize.Y * 0.55)
+	)
 end)
+
+---------------------------------------------------------------------------
+-- Responsive layout (UI/Layout): boss bar in the band under the HUD, the
+-- contributor list left of the side buttons (hidden on phones), and the MOG
+-- button bottom-right, clear of the SideMenu and TaskBar.
+---------------------------------------------------------------------------
+
+local barScale = Kit.new("UIScale", { Parent = bar })
+local boardScale = Kit.new("UIScale", { Parent = board })
+local mogCorner = mogButton:FindFirstChildOfClass("UICorner")
+if mogCorner then
+	mogCorner.CornerRadius = UDim.new(0.5, 0)
+end
+local mogHintSize = Kit.new("UITextSizeConstraint", { MaxTextSize = 16, Parent = mogHint })
+mogHint.TextScaled = true
+
+local function applyLayout(m: any)
+	local compact = m.compact
+	-- Boss bar
+	local barHeight = if compact then BAR_HEIGHT_COMPACT else BAR_HEIGHT
+	bar.Size = UDim2.fromOffset(560, barHeight)
+	bar.Position = UDim2.new(0.5, 0, 0, m.band.y)
+	barScale.Scale = m.band.scale
+	bar:SetAttribute("BaseScale", m.band.scale)
+	tauntTicker.Visible = not compact
+
+	-- MOG button: left of the SideMenu. Beside the TaskBar at the very
+	-- bottom when there's room (>= 56px), otherwise just above it (and below
+	-- the boss bar).
+	local right = m.side.x - m.side.width - 10
+	local hintHeight = math.max(16, math.floor(20 * m.scale))
+	local taskRight = m.width / 2 + m.taskBar.width / 2
+	local beside = right - taskRight - 8
+	local size, bottom
+	if beside >= 56 then
+		size = math.floor(math.min(math.clamp(150 * m.scale, 64, 150), beside))
+		bottom = m.height - m.taskBar.margin - hintHeight - 4
+	else
+		bottom = m.streak.top - hintHeight - 6
+		local room = bottom - (m.band.y + BAR_HEIGHT * m.band.scale) - 8
+		size = math.floor(math.clamp(math.min(150 * m.scale, room), 56, 150))
+	end
+	mogButton.AnchorPoint = Vector2.new(1, 1)
+	mogButton.Position = UDim2.fromOffset(right, bottom)
+	mogButton.Size = UDim2.fromOffset(size, size)
+
+	-- Contributor list: right column, under room for one toast and above
+	-- the MOG button; hidden on phones or when it can't fit.
+	local boardHeight = board.Size.Y.Offset * m.scale
+	local boardTop = m.toasts.top + 60 * m.toasts.scale
+	local limit = bottom - size - 8
+	if boardTop + boardHeight > limit then
+		boardTop = limit - boardHeight
+	end
+	boardHidden = compact or boardTop < m.toasts.top
+	board.Visible = not boardHidden
+		and (state.phase == "fight" or state.phase == "victory" or state.phase == "defeat")
+	board.Position = UDim2.fromOffset(right, boardTop)
+	boardScale.Scale = m.scale
+
+	mogButton.TextSize = math.max(18, math.floor(44 * size / 150))
+	mogHint.Size = UDim2.fromOffset(size + 24, hintHeight) -- TextScaled: shrinks rather than spill onto the SideMenu
+	mogHint.TextSize = math.max(12, math.floor(16 * size / 150))
+	mogHintSize.MaxTextSize = mogHint.TextSize
+end
+
+Layout.onChanged(applyLayout)
+
+-- While the fight UI is up, reserve its band so toasts/panels sit below it.
+local function reserveBand()
+	if gui.Enabled then
+		local m = Layout.get()
+		Layout.setTopExtra(if m and m.compact then BAR_HEIGHT_COMPACT else BAR_HEIGHT)
+	else
+		Layout.setTopExtra(0)
+	end
+end
+gui:GetPropertyChangedSignal("Enabled"):Connect(reserveBand)
+Layout.onChanged(function(m)
+	-- compact <-> normal flips the bar height (setTopExtra ignores no-ops)
+	if gui.Enabled then
+		Layout.setTopExtra(if m.compact then BAR_HEIGHT_COMPACT else BAR_HEIGHT)
+	end
+end)
+reserveBand()
 
 task.spawn(function()
 	while true do

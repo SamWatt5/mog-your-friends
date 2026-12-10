@@ -18,6 +18,8 @@ local badges: { [string]: TextLabel } = {}
 -- entries: { { panel = "Capsules", icon = "💊", label = "Capsules", color = Color3 } }
 -- Uses the uploaded menu art for that panel when it exists (Art.get("menu", panel)).
 function Menu.init(screenGui: ScreenGui, entries)
+	-- Size/position/scale/column count are set by Layout (1 column on tall
+	-- screens, a 2-3 column grid on phones); these are the 1080p defaults.
 	local column = Kit.new("Frame", {
 		Name = "Menu",
 		Size = UDim2.fromOffset(84, #entries * 92),
@@ -26,7 +28,14 @@ function Menu.init(screenGui: ScreenGui, entries)
 		BackgroundTransparency = 1,
 		Parent = screenGui,
 	})
-	Kit.list(column, 10)
+	Kit.new("UIGridLayout", {
+		CellSize = UDim2.fromOffset(82, 82),
+		CellPadding = UDim2.fromOffset(10, 10),
+		FillDirection = Enum.FillDirection.Horizontal,
+		FillDirectionMaxCells = 1,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = column,
+	})
 
 	for order, entry in entries do
 		local button = Kit.button({
@@ -57,6 +66,8 @@ function Menu.init(screenGui: ScreenGui, entries)
 			Kit.textStroke(icon, 2.5)
 		end
 		local caption = Kit.label({
+			Name = "Caption",
+			TextScaled = true, -- long labels shrink instead of spilling (Layout sets the max)
 			Size = UDim2.new(1, 8, 0, 22),
 			AnchorPoint = Vector2.new(0.5, 1),
 			Position = UDim2.new(0.5, 0, 1, -3),
@@ -66,6 +77,7 @@ function Menu.init(screenGui: ScreenGui, entries)
 			ZIndex = 3,
 			Parent = button,
 		})
+		Kit.new("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = caption })
 		Kit.textStroke(caption, 2.5)
 		badges[entry.panel] = Kit.badge(button)
 	end

@@ -8,6 +8,8 @@
 --   left          Menu buttons -> centered modal Panels (one open at a time)
 --   bottom-center TaskBar (grind tasks)
 --   right         toasts; top-center slide-in banner for server shout-outs
+-- Sizes/positions for the current screen come from Layout (phones get a
+-- smaller HUD, gridded menus and a compact TaskBar).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,6 +37,7 @@ local PlaytimePanel = require(script.PlaytimePanel)
 local CodesPanel = require(script.CodesPanel)
 local PassesPanel = require(script.PassesPanel)
 local SideMenu = require(script.SideMenu)
+local Layout = require(script.Layout)
 
 local UI = {}
 
@@ -91,6 +94,10 @@ function UI.init()
 	HatchReveal.init(screenGui)
 	BattlePrompt.init(screenGui)
 	TradingPanel.init(screenGui)
+
+	-- Last: sizes/positions every always-on piece for this screen (phones,
+	-- tablets, PC) and re-runs on rotation/resize. See UI/Layout.lua.
+	Layout.init(screenGui)
 end
 
 UI.init()

@@ -66,7 +66,16 @@ function SideMenu.init(screenGui: ScreenGui)
 		BackgroundTransparency = 1,
 		Parent = screenGui,
 	})
-	Kit.list(column, GAP)
+	-- Layout sets size/position/scale/columns for the current screen.
+	Kit.new("UIGridLayout", {
+		CellSize = UDim2.fromOffset(BUTTON, BUTTON),
+		CellPadding = UDim2.fromOffset(GAP, GAP),
+		FillDirection = Enum.FillDirection.Horizontal,
+		FillDirectionMaxCells = 1,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = column,
+	})
 
 	for order, entry in ENTRIES do
 		local button = Kit.button({
@@ -96,6 +105,8 @@ function SideMenu.init(screenGui: ScreenGui)
 			Kit.textStroke(icon, 2.5)
 		end
 		local caption = Kit.label({
+			Name = "Caption",
+			TextScaled = true, -- Layout sets the max size
 			Size = UDim2.new(1, 8, 0, 22),
 			AnchorPoint = Vector2.new(0.5, 1),
 			Position = UDim2.new(0.5, 0, 1, -3),
@@ -105,6 +116,7 @@ function SideMenu.init(screenGui: ScreenGui)
 			ZIndex = 3,
 			Parent = button,
 		})
+		Kit.new("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = caption })
 		Kit.textStroke(caption, 2.5)
 		badges[entry.panel] = Kit.badge(button)
 		-- The wheel icon idles with a slow spin to draw the eye.

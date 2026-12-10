@@ -16,6 +16,9 @@ local Art = require(script.Parent.Art)
 
 local HUD = {}
 
+-- Position and scale are owned by UI/Layout (fits between Roblox's topbar
+-- buttons on phones).
+
 -- Exposed so floating "+N" numbers can fly toward the counters.
 HUD.cloutAnchor = nil :: GuiObject?
 HUD.mogAnchor = nil :: GuiObject?
@@ -76,16 +79,18 @@ local function statCard(parent: Instance, order: number, accent: Color3, icon: s
 	Kit.textStroke(value, 3)
 	local sub = Kit.label({
 		Name = "Sub",
-		Size = UDim2.new(1, -74, 0, 16),
-		Position = UDim2.fromOffset(58, 33),
+		Size = UDim2.new(1, -74, 0, 18),
+		Position = UDim2.fromOffset(58, 32),
 		Text = "",
 		TextSize = 14,
+		TextScaled = true, -- shrinks long tier lines; Layout raises the cap on small screens
 		Font = UITheme.Fonts.Display,
 		TextColor3 = UITheme.Colors.TextSecondary,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 2,
 		Parent = card,
 	})
+	Kit.new("UITextSizeConstraint", { MaxTextSize = 14, MinTextSize = 8, Parent = sub })
 	Kit.textStroke(sub, 2)
 	return card, value, sub
 end

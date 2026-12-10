@@ -122,7 +122,7 @@ local function hatchOne(player: Player, data, capsule: CapsuleConfig.CapsuleDef)
 	data.capsulesOpened += 1
 	table.insert(data.inventory, itemId)
 	local equipped = InventoryService.autoEquip(player, itemId)
-	QuestService.track(player, "capsule", 1)
+	QuestService.track(player, "capsule", 1, { capsuleId = capsule.id })
 	if AuraUtil.rarityIndex(rarity) >= AuraUtil.rarityIndex("Epic") then
 		QuestService.track(player, "epicHatch", 1)
 	end

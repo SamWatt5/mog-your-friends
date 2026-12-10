@@ -1,5 +1,6 @@
--- Daily quests: three goals that reset every UTC day, each with a Clout
--- or capsule reward. The menu button shows a "!" badge while any quest is
+-- Daily quests: three goals that reset every UTC day plus area quests
+-- for the player's unlocked areas (shown with the area's icon and name),
+-- each with a Clout or capsule reward. The menu button shows a "!" badge while any quest is
 -- finished but unclaimed (see onClaimableChanged).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Format = require(ReplicatedStorage.Shared.Format)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local ZoneConfig = require(ReplicatedStorage.Shared.Config.ZoneConfig)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
@@ -26,7 +28,16 @@ local KIND_ICONS = {
 	epicHatch = "✨",
 	clout = "💰",
 	battleWin = "⚔️",
+	zoneMog = "🔥",
+	visit = "✨",
 }
+local GRADE_ICONS = {
+	Perfect = "🎯",
+}
+
+local function kindIcon(quest): string
+	return (quest.grade and GRADE_ICONS[quest.grade]) or KIND_ICONS[quest.kind] or "📜"
+end
 
 local claimableListeners: { (boolean) -> () } = {}
 local lastClaimable: boolean? = nil
@@ -43,6 +54,7 @@ end
 type Card = {
 	frame: Frame,
 	icon: TextLabel,
+	kindBadge: TextLabel,
 	title: TextLabel,
 	reward: TextLabel,
 	progressText: TextLabel,
@@ -54,7 +66,7 @@ type Card = {
 }
 
 function QuestPanel.init(_screenGui: ScreenGui)
-	local _, content = Panels.create(QuestPanel.NAME, "Daily Quests", Vector2.new(560, 420), function()
+	local _, content = Panels.create(QuestPanel.NAME, "Daily Quests", Vector2.new(560, 460), function()
 		requestQuestsRemote:FireServer()
 	end)
 
@@ -68,13 +80,13 @@ function QuestPanel.init(_screenGui: ScreenGui)
 		Parent = content,
 	})
 
-	local list = Kit.new("Frame", {
+	-- Scrolls: 3 daily + up to 2 area quests don't fit on small screens.
+	local list = Kit.scroll({
 		Size = UDim2.new(1, 0, 1, -30),
 		Position = UDim2.fromOffset(0, 30),
-		BackgroundTransparency = 1,
 		Parent = content,
 	})
-	Kit.list(list, 10)
+	Kit.list(list, 8)
 
 	local emptyLabel = Kit.label({
 		Size = UDim2.new(1, 0, 0, 40),
@@ -89,7 +101,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 
 	local function makeCard(position: number): Card
 		local frame = Kit.new("Frame", {
-			Size = UDim2.new(1, 0, 0, 100),
+			Size = UDim2.new(1, -10, 0, 96), -- -10: room for the scroll bar
 			LayoutOrder = position,
 			Parent = list,
 		}, UITheme.Tags.Card)
@@ -105,6 +117,17 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			Parent = frame,
 		})
 		Art.setEmoji(icon, "📜")
+		-- Area quests: the area is the big icon, the quest kind a corner badge.
+		local kindBadge = Kit.label({
+			Size = UDim2.fromOffset(26, 26),
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, 6, 1, 6),
+			Text = "",
+			TextSize = 18,
+			Visible = false,
+			ZIndex = icon.ZIndex + 3,
+			Parent = icon,
+		})
 		local title = Kit.label({
 			Size = UDim2.new(1, -210, 0, 24),
 			Position = UDim2.fromOffset(66, 10),
@@ -119,6 +142,8 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			Position = UDim2.fromOffset(66, 36),
 			Text = "",
 			TextSize = 13,
+			RichText = true,
+			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextColor3 = UITheme.Colors.Gold,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Parent = frame,
@@ -155,6 +180,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 		card = {
 			frame = frame,
 			icon = icon,
+			kindBadge = kindBadge,
 			title = title,
 			reward = reward,
 			progressText = progressText,
@@ -173,9 +199,23 @@ function QuestPanel.init(_screenGui: ScreenGui)
 		card.frame.Visible = true
 		card.questIndex = quest.index
 		card.claimable = claimable
-		Art.setEmoji(card.icon, KIND_ICONS[quest.kind] or "📜")
+		local zone = ZoneConfig.get(quest.zone)
 		card.title.Text = quest.text
-		card.reward.Text = "Reward: " .. quest.rewardText
+		if zone then
+			Art.setEmoji(card.icon, zone.icon)
+			Art.setEmoji(card.kindBadge, kindIcon(quest))
+			card.kindBadge.Visible = true
+			card.reward.Text = ('<font color="#%s"><b>%s %s</b></font>  •  Reward: %s'):format(
+				zone.accent:ToHex(),
+				zone.icon,
+				string.upper(zone.name),
+				quest.rewardText
+			)
+		else
+			Art.setEmoji(card.icon, kindIcon(quest))
+			card.kindBadge.Visible = false
+			card.reward.Text = "Reward: " .. quest.rewardText
+		end
 		card.progressText.Text = ("%s / %s"):format(Format.abbreviate(quest.progress), Format.abbreviate(quest.target))
 		card.setProgress(quest.target > 0 and quest.progress / quest.target or 1)
 

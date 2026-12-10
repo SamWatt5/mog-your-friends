@@ -171,7 +171,9 @@ function MogScoreService.completeTask(player: Player, taskId: string, score: num
 	taskCompletedRemote:FireClient(player, taskId, mogGain, cloutGain, grade.id, streak)
 	Analytics.cloutSource(player, cloutGain, Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "Task_" .. taskId)
 	Analytics.minigameGrade(player, taskId, grade.id, finalScore)
-	QuestService.track(player, "task", 1)
+	local taskZone = TaskConfig.zoneOf(def.id)
+	QuestService.track(player, "task", 1, { zone = taskZone, grade = grade.id })
+	QuestService.track(player, "zoneMog", mogGain, { zone = taskZone })
 
 	return true, data.mogScore
 end

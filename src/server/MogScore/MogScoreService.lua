@@ -18,6 +18,7 @@ local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementServ
 local EventService = require(script.Parent.Parent.Events.EventService)
 local Perks = require(script.Parent.Parent.Monetization.Perks)
 local ZoneService = require(script.Parent.Parent.World.ZoneService)
+local PetBoosts = require(script.Parent.Parent.Pets.PetBoosts)
 local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local MogScoreService = {}
@@ -151,7 +152,7 @@ function MogScoreService.completeTask(player: Player, taskId: string, score: num
 		data.bestStreak = streak
 	end
 
-	local multiplier = grade.multiplier * TaskConfig.streakMultiplier(streak)
+	local multiplier = grade.multiplier * TaskConfig.streakMultiplier(streak) * PetBoosts.taskMultiplier(data)
 	-- Zone stations pay more (x1 unless standing at an unlocked zone's station).
 	multiplier *= (ZoneService.getTaskMultiplier(player, def.id))
 

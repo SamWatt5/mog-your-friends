@@ -29,6 +29,7 @@ local AscendPanel = require(script.AscendPanel)
 local ShopPanel = require(script.ShopPanel)
 local LeaderboardPanel = require(script.LeaderboardPanel)
 local QuestPanel = require(script.QuestPanel)
+local PetPanel = require(script.PetPanel)
 local EventBanner = require(script.EventBanner)
 local BattlePrompt = require(script.BattlePrompt)
 local TradingPanel = require(script.TradingPanel)
@@ -66,6 +67,7 @@ function UI.init()
 	ShopPanel.init(screenGui)
 	LeaderboardPanel.init(screenGui)
 	QuestPanel.init(screenGui)
+	PetPanel.init(screenGui)
 	SpinPanel.init(screenGui)
 	PlaytimePanel.init(screenGui)
 	CodesPanel.init(screenGui)
@@ -78,6 +80,7 @@ function UI.init()
 		{ panel = QuestPanel.NAME, icon = "📜", label = "Quests", color = UITheme.Colors.Violet },
 		{ panel = RewardsPanel.NAME, icon = "🎁", label = "Rewards", color = UITheme.Colors.Success },
 		{ panel = AscendPanel.NAME, icon = "▲", label = "Ascend", color = UITheme.Colors.Gold },
+		{ panel = PetPanel.NAME, icon = "🐾", label = "Pets", color = UITheme.Colors.Success },
 		{ panel = ShopPanel.NAME, icon = "$", label = "Shop", color = UITheme.Colors.Gold },
 		{ panel = LeaderboardPanel.NAME, icon = "🏆", label = "Top", color = UITheme.Colors.TextPrimary },
 	})

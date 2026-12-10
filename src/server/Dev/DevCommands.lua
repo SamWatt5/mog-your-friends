@@ -185,6 +185,35 @@ commands.mogoff = function(player, sub)
 	end
 end
 
+-- pet <petId|all|egg> [n]: grant a pet ("pet sigma_seal"), one of every pet
+-- ("pet all"), or hatch n free eggs ("pet egg mogger 3"); "pet clear" wipes pets.
+commands.pet = function(player, arg, extra, count)
+	local PetService = server("Pets", "PetService")
+	local PetConfig = require(ReplicatedStorage.Shared.Config.PetConfig)
+	local data = PlayerDataStore.get(player)
+	if not data then
+		return
+	end
+	if arg == "clear" then
+		data.pets, data.equippedPets = {}, {}
+		player:SetAttribute("EquippedPets", "")
+		PetService.sendState(player)
+	elseif arg == "all" then
+		for _, petId in PetConfig.order do
+			PetService.grantPet(player, petId)
+		end
+	elseif arg == "egg" then
+		local egg = PetConfig.getEgg(extra) or PetConfig.getEgg("bro")
+		PetService.hatch(player, egg.id, math.clamp(tonumber(count) or 1, 1, 10))
+	elseif PetConfig.get(arg) then
+		for _ = 1, math.clamp(tonumber(extra) or 1, 1, 20) do
+			PetService.grantPet(player, arg)
+		end
+	else
+		print("[dev] pet ids: " .. table.concat(PetConfig.order, ", "))
+	end
+end
+
 devCommandRemote.OnServerEvent:Connect(function(player, name, ...)
 	local command = commands[name]
 	if command then

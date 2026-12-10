@@ -38,6 +38,10 @@ local DEFAULT_DATA = {
 	autoGrindEnabled = true, -- Auto-Grind gamepass toggle, see Monetization/GamepassService.lua
 	tutorialStep = 1, -- 1..4 current step, 5 done, 0 skipped; see Progression/TutorialService.lua
 	mogOffWins = 0, -- MOG OFF boss fights won, see Events/MogOffService.lua
+	pets = {}, -- list of { uid, petId } Mog Minions, see Pets/PetService.lua
+	equippedPets = {}, -- uids of equipped pets (max PetConfig.MAX_EQUIPPED)
+	petSeq = 0, -- last pet uid handed out
+	petIndex = {}, -- [petId] = true, pets ever discovered
 }
 
 local cache: { [number]: typeof(DEFAULT_DATA) } = {}

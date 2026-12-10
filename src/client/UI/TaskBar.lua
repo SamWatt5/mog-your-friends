@@ -18,6 +18,7 @@ local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
+local ZoneConfig = require(ReplicatedStorage.Shared.Config.ZoneConfig)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Kit = require(script.Parent.Kit)
@@ -38,9 +39,13 @@ local CARD_GAP = 10
 
 local TaskBar = {}
 
--- Shortest cooldown first, so the cards read as a ladder.
+-- Shortest cooldown first, so the cards read as a ladder. The bar shows the
+-- tasks of the area the player is standing in (TaskConfig.forZone) and
+-- swaps when they move between areas.
 local TASK_ORDER = TaskConfig.ORDER
 TaskBar.ORDER = TASK_ORDER
+local currentZone = "plaza"
+local cooldownEnds: { [string]: number } = {} -- survives card rebuilds
 
 local cards: { [string]: TextButton } = {}
 local triggers: { [string]: () -> () } = {}
@@ -190,6 +195,7 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		cooldownToken += 1
 		local token = cooldownToken
 		readyAt = os.clock() + seconds
+		cooldownEnds[taskId] = readyAt
 		overlay.Size = UDim2.fromScale(1, 1)
 		TweenService:Create(overlay, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {
 			Size = UDim2.fromScale(1, 0),
@@ -227,6 +233,8 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 			busy = false
 			if reply.reason == "cooldown" and reply.remaining and reply.remaining > 0 then
 				startCooldown(reply.remaining)
+			elseif reply.reason == "wrongzone" then
+				Effects.toast("Do this task in its own area!", "error")
 			end
 			Sound.play("error")
 			return
@@ -251,6 +259,12 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 	card.Activated:Connect(activate)
 	triggers[taskId] = activate
 	cards[taskId] = card
+
+	-- Rebuilt after an area swap: resume a cooldown that's still running.
+	local left = (cooldownEnds[taskId] or 0) - os.clock()
+	if left > 0.5 then
+		startCooldown(left)
+	end
 end
 
 local function buildStreakPill(screenGui: ScreenGui, barHeight: number)
@@ -308,12 +322,43 @@ function TaskBar.init(screenGui: ScreenGui)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 
-	for order, taskId in TASK_ORDER do
-		local def = TaskConfig.get(taskId)
-		if def then
-			buildCard(bar, order, taskId, def.icon)
+	local function buildFor(zoneId: string)
+		for _, child in bar:GetChildren() do
+			if child:IsA("GuiButton") then
+				child:Destroy()
+			end
+		end
+		table.clear(cards)
+		table.clear(triggers)
+		for order, taskId in TaskConfig.forZone(zoneId) do
+			local def = TaskConfig.get(taskId)
+			if def then
+				buildCard(bar, order, taskId, def.icon)
+			end
 		end
 	end
+	buildFor(currentZone)
+
+	-- Swap the hotbar when the player walks/teleports into another area.
+	task.spawn(function()
+		local player = game:GetService("Players").LocalPlayer
+		while bar.Parent do
+			task.wait(0.5)
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root and not Minigames.isActive() and not busy then
+				local zone = ZoneConfig.zoneAt(root.Position)
+				if zone.id ~= currentZone then
+					currentZone = zone.id
+					buildFor(currentZone)
+					Kit.pop(bar, 0.9)
+					if zone.id ~= ZoneConfig.HUB then
+						Effects.toast(("%s %s tasks - x%s pay!"):format(zone.icon, zone.name, tostring(zone.zoneMultiplier)), "success")
+					end
+				end
+			end
+		end
+	end)
 
 	buildStreakPill(screenGui, barHeight)
 

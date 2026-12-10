@@ -35,6 +35,15 @@ local ZoneBuilder = {}
 
 ZoneBuilder.TASK_ORDER = { "jaw_reps", "mewing", "skincare", "gym", "sleep_schedule" }
 
+-- Ring colours for area tasks, by hotbar position.
+ZoneBuilder.STATION_PALETTE = {
+	Color3.fromRGB(255, 120, 60),
+	Color3.fromRGB(120, 200, 255),
+	Color3.fromRGB(110, 240, 170),
+	Color3.fromRGB(255, 80, 110),
+	Color3.fromRGB(170, 120, 255),
+}
+
 ZoneBuilder.STATION_COLORS = {
 	jaw_reps = Color3.fromRGB(255, 120, 60),
 	mewing = Color3.fromRGB(120, 200, 255),
@@ -103,14 +112,15 @@ ZoneBuilder.ambience = ambience
 -- is the floor top). `zone` decides the ZoneId attribute and the payout
 -- line on the billboard.
 function ZoneBuilder.stations(parent: Instance, zone: ZoneConfig.ZoneDef, center: Vector3)
-	local count = #ZoneBuilder.TASK_ORDER
+	local taskIds = TaskConfig.forZone(zone.id)
+	local count = #taskIds
 	-- Terrain paving can sit ~2 studs above the nominal floor; lift the
 	-- whole station so its glowing ring is never buried (it's the "walk up
 	-- here" marker players look for).
 	local floorY = center.Y + 2
-	for index, taskId in ZoneBuilder.TASK_ORDER do
+	for index, taskId in taskIds do
 		local def = TaskConfig[taskId]
-		local color = ZoneBuilder.STATION_COLORS[taskId]
+		local color = ZoneBuilder.STATION_COLORS[taskId] or ZoneBuilder.STATION_PALETTE[index] or zone.accent
 		local angle = -150 + (index - 1) * (120 / (count - 1))
 		local position = polar(center, STATION_RING, angle, floorY)
 		local facing = CFrame.lookAt(position, Vector3.new(center.X, floorY, center.Z))

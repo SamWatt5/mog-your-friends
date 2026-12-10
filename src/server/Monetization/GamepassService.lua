@@ -221,9 +221,9 @@ end)
 -- Auto-Grind
 --------------------------------------------------------------------------
 
-local function pickReadyTask(data, busyTaskId: string?): string?
+local function pickReadyTask(data, busyTaskId: string?, zoneId: string?): string?
 	local now = os.time()
-	for _, taskId in TaskConfig.ORDER do
+	for _, taskId in TaskConfig.forZone(zoneId) do
 		local def = TaskConfig.get(taskId)
 		if def and taskId ~= busyTaskId then
 			local last = data.taskCooldowns[taskId]
@@ -255,7 +255,9 @@ local function autoGrind(player: Player)
 	local MogScoreService = lazy("MogScore", "MogScoreService")
 	-- Don't steal the task the player is playing right now (optional getter).
 	local busyTaskId = if MogScoreService.getSessionTaskId then MogScoreService.getSessionTaskId(player) else nil
-	local taskId = pickReadyTask(data, busyTaskId)
+	-- Grind the tasks of the area the player is standing in.
+	local ZoneService = require(script.Parent.Parent.World.ZoneService)
+	local taskId = pickReadyTask(data, busyTaskId, ZoneService.getCurrentZone(player))
 	if not taskId then
 		return
 	end

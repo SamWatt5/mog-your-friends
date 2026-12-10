@@ -181,7 +181,7 @@ local function pickGoal(): Goal?
 		end
 		if affordable then
 			return {
-				text = ("🥚 You can afford a %s - hatch an Aura!"):format(affordable.name or affordable.id),
+				text = ("🥚 You can afford a %s!"):format(affordable.name or affordable.id),
 				button = "HATCH",
 				action = function()
 					Panels.open("Capsules")

@@ -294,28 +294,21 @@ end
 -- ZoneConfig.STATION_RADIUS studs of the player (and that zone is
 -- unlocked); 1 anywhere else. Second return: that zone's id.
 function ZoneService.getTaskMultiplier(player: Player, taskId: string): (number, string)
-	local root = rootOf(player)
-	if not root or type(taskId) ~= "string" then
+	-- Each task belongs to one area; it pays that area's multiplier while the
+	-- player is in it (StartTask already refuses tasks from other areas).
+	local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
+	if type(taskId) ~= "string" then
 		return 1, ZoneConfig.HUB
 	end
-	local best, bestZone = 1, ZoneConfig.HUB
-	for zoneId, byTask in stations do
-		local position = byTask[taskId]
-		if position then
-			local flat = Vector3.new(root.Position.X - position.X, 0, root.Position.Z - position.Z)
-			local zone = ZoneConfig.get(zoneId)
-			if
-				zone
-				and flat.Magnitude <= ZoneConfig.STATION_RADIUS
-				and math.abs(root.Position.Y - position.Y) <= 25
-				and zone.zoneMultiplier > best
-				and ZoneService.isUnlocked(player, zoneId)
-			then
-				best, bestZone = zone.zoneMultiplier, zoneId
-			end
-		end
+	local zoneId = TaskConfig.zoneOf(taskId)
+	local zone = ZoneConfig.get(zoneId)
+	if not zone or zoneId == ZoneConfig.HUB then
+		return 1, ZoneConfig.HUB
 	end
-	return best, bestZone
+	if ZoneService.getCurrentZone(player) ~= zoneId or not ZoneService.isUnlocked(player, zoneId) then
+		return 1, ZoneConfig.HUB
+	end
+	return zone.zoneMultiplier, zoneId
 end
 
 -- The zone the player is standing in (hub if none).

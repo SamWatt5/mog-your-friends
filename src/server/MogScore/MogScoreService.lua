@@ -201,6 +201,11 @@ startTaskRemote.OnServerEvent:Connect(function(player, taskId)
 		taskStartedRemote:FireClient(player, def.id, false, "loading", 0)
 		return
 	end
+	-- Each area has its own tasks: only startable while standing in that area.
+	if TaskConfig.zoneOf(def.id) ~= ZoneService.getCurrentZone(player) then
+		taskStartedRemote:FireClient(player, def.id, false, "wrongzone", 0)
+		return
+	end
 	local remaining = cooldownRemaining(data, def)
 	if remaining > 0 then
 		taskStartedRemote:FireClient(player, def.id, false, "cooldown", remaining)

@@ -56,17 +56,43 @@ type Module = { run: (ctx: Context) -> number }
 -- choice is deterministic per run and needs no server change. A variant
 -- module may export `title` / `hint` to replace TaskConfig's qte text.
 local MODULES: { [string]: { string } } = {
+	-- Looksmax Plaza
 	jaw_reps = { "ChewRhythm" }, -- JawlineSlice removed: Sam found it confusing
 	mewing = { "TonguePosture", "MewStack" },
-	skincare = { "PimplePopper", "RoutineRush" },
-	gym = { "PRAttempt", "RepRhythm" },
+	skincare = { "PimplePopper" },
+	gym = { "PRAttempt" },
 	sleep_schedule = { "PhonePurge", "CountSheep" },
+	-- Gym District
+	gd_bench = { "RepRhythm" },
+	gd_protein = { "ProteinChug" },
+	gd_deadlift = { "DeadliftGrip" },
+	gd_punch = { "BagCombo" },
+	gd_sprint = { "TreadmillSprint" },
+	-- Glow-Up Spa
+	sp_routine = { "RoutineRush" },
+	sp_mask = { "SheetMask" },
+	sp_cucumber = { "CucumberEyes" },
+	sp_iceroller = { "IceRoller" },
+	sp_whiten = { "TeethWhitening" },
+	-- Sigma Summit
+	sm_plunge = { "ColdPlunge" },
+	sm_stare = { "StareDown" },
+	sm_monk = { "MonkMode" },
+	sm_wake = { "FourAM" },
+	sm_throne = { "ThronePose" },
 }
+-- Used while an area's own minigame module isn't built yet.
+local FALLBACK_MODULES = { "ChewRhythm", "PRAttempt", "PimplePopper" }
 
 local function pickModule(taskId: string, seed: number?): string?
-	local list = MODULES[taskId]
-	if not list or #list == 0 then
-		return nil
+	local list = {}
+	for _, name in MODULES[taskId] or {} do
+		if script:FindFirstChild(name) then
+			table.insert(list, name)
+		end
+	end
+	if #list == 0 then
+		list = FALLBACK_MODULES
 	end
 	-- Studio testing: set a "ForceVariant" number attribute on this module.
 	local forced = script:GetAttribute("ForceVariant")
@@ -327,7 +353,8 @@ function Minigames.run(taskId: string, seed: number?, onScored: ((score: number)
 	active = true
 
 	local input = preferredInput()
-	local qteTitle = if type((module :: any).title) == "string" then (module :: any).title else def.qte.title
+	-- Area tasks always show their own name; plaza variants may rename themselves.
+	local qteTitle = if type((module :: any).title) == "string" and not def.zone then (module :: any).title else def.qte.title
 	local qteHint = if type((module :: any).hint) == "string" then (module :: any).hint else def.qte.hint
 
 	-- Backdrop + window ---------------------------------------------------

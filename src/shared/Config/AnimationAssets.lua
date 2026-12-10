@@ -8,6 +8,7 @@ return {
 	skincare = "rbxassetid://118299387044214", -- patting/rubbing cheeks
 	gym = "rbxassetid://102781848902905", -- bicep curls then double-bicep flex
 	sleep_schedule = "rbxassetid://105792389046943", -- yawn, stretch, slumped standing sleep
+	-- Area tasks reuse the closest plaza animation (resolved in TaskAnimator).
 	emote_mog = "rbxassetid://121830719862792", -- one-shot victory flex
 	emote_mogged = "rbxassetid://106611510066705", -- one-shot defeat slump
 }

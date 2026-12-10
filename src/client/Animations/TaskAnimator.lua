@@ -50,7 +50,15 @@ local function getAnimator(): Animator?
 	return animator
 end
 
+-- Area tasks borrow the plaza animation that fits best.
+local ALIASES: { [string]: string } = {
+	gd_bench = "gym", gd_protein = "gym", gd_deadlift = "gym", gd_punch = "gym", gd_sprint = "gym",
+	sp_routine = "skincare", sp_mask = "skincare", sp_cucumber = "skincare", sp_iceroller = "skincare", sp_whiten = "skincare",
+	sm_plunge = "sleep_schedule", sm_stare = "mewing", sm_monk = "mewing", sm_wake = "sleep_schedule", sm_throne = "mewing",
+}
+
 local function getTrack(key: string): AnimationTrack?
+	key = ALIASES[key] or key
 	local id = AnimationAssets[key]
 	if type(id) ~= "string" or id == "" then
 		return nil
@@ -115,6 +123,9 @@ local function restoreMovement()
 end
 
 function TaskAnimator.play(key: string)
+	-- Hold still for every minigame, animated or not (walking out of an area
+	-- mid-game would drop the area's pay multiplier).
+	freezeMovement()
 	local track = getTrack(key)
 	if not track then
 		return

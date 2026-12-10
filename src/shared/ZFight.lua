@@ -125,7 +125,20 @@ local function pass(root: Instance, nudge: number?): number
 		table.insert(list, { n = n, layer = layer })
 	end
 
-	for _, list in buckets do
+	-- Faces within PLANE_EPSILON can round into adjacent d-buckets: merge
+	-- each bucket with its +1 neighbour so those pairs are still compared.
+	local merged: { [string]: { Face } } = {}
+	for key, list in buckets do
+		local nx, ny, nz, dk = string.match(key, "^(-?%d+),(-?%d+),(-?%d+)|(-?%d+)$")
+		local nextKey = ("%s,%s,%s|%d"):format(nx, ny, nz, tonumber(dk) + 1)
+		local combined = table.clone(list)
+		for _, f in buckets[nextKey] or {} do
+			table.insert(combined, f)
+		end
+		merged[key] = combined
+	end
+
+	for _, list in merged do
 		if #list > 1 then
 			-- Overlap graph within this plane.
 			local adjacent: { [Face]: { Face } } = {}

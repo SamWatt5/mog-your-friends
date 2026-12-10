@@ -399,7 +399,16 @@ local function runCutscene(other: Player?, myScore: number, theirScore: number, 
 	closeInvite()
 	inCutscene = true
 
+	-- Another cutscene (crate/egg hatch) owns the camera and has MogUI hidden:
+	-- wait for it to restore first, or we'd save "hidden" as the normal state.
 	local mogUi = playerGui:FindFirstChild("MogUI")
+	local waited = 0
+	while waited < 8 and (camera.CameraType == Enum.CameraType.Scriptable or (mogUi and mogUi:IsA("ScreenGui") and not mogUi.Enabled)) do
+		waited += task.wait(0.1)
+	end
+	if token ~= cutsceneToken then
+		return
+	end
 	local myRoot = rootOf(localPlayer)
 	saved = {
 		cameraType = camera.CameraType,

@@ -217,6 +217,12 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 	end
 
 	local function activate()
+		-- A cutscene (crate/egg hatch, mog check) hides MogUI, which hosts the
+		-- minigame overlay: starting one now would run invisibly.
+		local hud = card:FindFirstAncestorWhichIsA("ScreenGui")
+		if hud and not hud.Enabled then
+			return
+		end
 		if busy or Minigames.isActive() or os.clock() < readyAt then
 			Sound.play("error")
 			Kit.pop(card, 0.92)
@@ -372,9 +378,6 @@ function TaskBar.init(screenGui: ScreenGui)
 					currentZone = zone.id
 					buildFor(currentZone)
 					Kit.pop(bar, 0.9)
-					if zone.id ~= ZoneConfig.HUB then
-						Effects.toast(("%s %s tasks - x%s pay!"):format(zone.icon, zone.name, tostring(zone.zoneMultiplier)), "success")
-					end
 				end
 			end
 		end

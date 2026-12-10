@@ -7,6 +7,12 @@
 --   Secret:  full-screen rainbow rays takeover.
 -- Click during the build-up to fast-forward; click (or wait) to close.
 -- Results that arrive mid-animation queue up and play next.
+--
+-- 3D mode (default when the character is loaded): CrateCutscene takes the
+-- camera, drops a 3D crate per pull in front of the player and bursts them
+-- (best last); then the same cards are dealt over the still-animating
+-- scene. Falls back to the 2D capsule above if the cutscene can't start.
+-- The reveal lives in its own ScreenGui so MogUI can be hidden meanwhile.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -21,6 +27,7 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 local MutationConfig = require(ReplicatedStorage.Shared.Config.MutationConfig)
 
 local Kit = require(script.Parent.Kit)
+local CrateCutscene = require(script.Parent.CrateCutscene)
 local Art = require(script.Parent.Art)
 local Sound = require(script.Parent.Parent.Sound)
 
@@ -47,6 +54,7 @@ local flash: Frame
 local bigTitle: TextLabel
 local cardRow: Frame
 local hint: TextLabel
+local sceneLayer: Frame
 local queue = {}
 local playing = false
 
@@ -57,6 +65,7 @@ local closeCurrent: (() -> ())? = nil
 local previewCleanups: { () -> () } = {}
 local rayState = { speed = 20, hue = false }
 local animConnection: RBXScriptConnection? = nil
+local cutscene = nil -- the running CrateCutscene session, if any
 
 local auraVfxModule = nil
 local function getAuraVfx()
@@ -403,24 +412,12 @@ end
 
 ---------------------------------------------------------------- play
 
-local function play(capsuleId: string, results)
-	playing = true
-	phase = "charging"
-	skipRequested = false
+local function playCapsule2D(capsuleId: string, results)
 	local capsule = CapsuleConfig.byId[capsuleId]
 	local best = bestRarityIndex(results)
 	local bestColor = RarityConfig[RarityConfig.order[best]].color
 	local capsuleColor = capsule and capsule.color or UITheme.Colors.Violet
-
-	Kit.clear(cardRow)
-	Kit.clear(cracks)
-	overlay.Visible = true
-	overlay.BackgroundTransparency = 1
-	tween(overlay, 0.2, { BackgroundTransparency = 0.25 })
-	takeover.Visible = false
-	bigTitle.Visible = false
-	flash.BackgroundTransparency = 1
-	rayState.speed, rayState.hue = 20, false
+	local big = best >= MYTHIC_RANK
 	rays.Visible = true
 	setRays(capsuleColor, 1, 0)
 	local rayScale = rays:FindFirstChildOfClass("UIScale") :: UIScale
@@ -506,7 +503,6 @@ local function play(capsuleId: string, results)
 
 	-- Burst: flash in the best rarity's color, rays blow out.
 	phase = "burst"
-	local big = best >= MYTHIC_RANK
 	glow.BackgroundColor3 = bestColor
 	tween(glow, 0.25, { Size = UDim2.fromOffset(big and 1400 or 900, big and 1400 or 900), BackgroundTransparency = 1 })
 	tween(capsuleIcon, 0.2, {
@@ -531,6 +527,55 @@ local function play(capsuleId: string, results)
 	glow.Visible = false
 	Kit.clear(cracks)
 
+end
+
+local function play(capsuleId: string, results)
+	playing = true
+	phase = "charging"
+	skipRequested = false
+	local best = bestRarityIndex(results)
+	local bestColor = RarityConfig[RarityConfig.order[best]].color
+
+	Kit.clear(cardRow)
+	Kit.clear(cracks)
+	overlay.Visible = true
+	overlay.BackgroundTransparency = 1
+	takeover.Visible = false
+	bigTitle.Visible = false
+	flash.BackgroundTransparency = 1
+	rayState.speed, rayState.hue = 20, false
+
+	-- 3D crate cutscene first; nil means "can't here" -> 2D capsule.
+	cutscene = nil
+	local okStart, session = pcall(CrateCutscene.start, capsuleId, results, {
+		layer = sceneLayer,
+		isSkipping = function()
+			return skipRequested
+		end,
+		setHint = function(text)
+			hint.Text = text
+		end,
+		quick = #queue > 0,
+	})
+	if not okStart then
+		warn("[HatchReveal] cutscene failed to start:", session)
+	end
+	if okStart and session then
+		cutscene = session
+		rays.Visible = false
+		capsuleIcon.Visible = false
+		glow.Visible = false
+		hint.Text = ""
+		startAnimating()
+		session:run() -- yields through drop -> charge -> bursts
+		phase = "burst"
+		-- Dim the scene a little so the cards read; it keeps animating behind.
+		tween(overlay, 0.3, { BackgroundTransparency = 0.5 })
+	else
+		tween(overlay, 0.2, { BackgroundTransparency = 0.25 })
+		playCapsule2D(capsuleId, results)
+	end
+	local big = best >= MYTHIC_RANK
 	if best >= SECRET_RANK then
 		-- Full-screen rainbow takeover behind the cards.
 		takeover.Visible = true
@@ -599,6 +644,11 @@ local function play(capsuleId: string, results)
 			pcall(cleanup)
 		end
 		table.clear(previewCleanups)
+		if cutscene then
+			local session = cutscene
+			cutscene = nil
+			pcall(session.finish, session)
+		end
 		Kit.clear(cardRow)
 		overlay.Visible = false
 		takeover.Visible = false
@@ -648,7 +698,18 @@ local function makeRay(parent: Instance, rotation: number, width: number, length
 	return ray
 end
 
-function HatchReveal.init(screenGui: ScreenGui)
+function HatchReveal.init(mogUi: ScreenGui)
+	-- Own ScreenGui above MogUI: the 3D cutscene disables MogUI (HUD, menus)
+	-- while it runs, and the reveal must stay up.
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "HatchRevealUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.DisplayOrder = mogUi.DisplayOrder + 5
+	screenGui.Parent = mogUi.Parent
+	UITheme.apply(screenGui)
+
 	overlay = Kit.new("Frame", {
 		Name = "HatchReveal",
 		Size = UDim2.fromScale(1, 1),
@@ -751,6 +812,15 @@ function HatchReveal.init(screenGui: ScreenGui)
 		Parent = capsuleIcon,
 	})
 
+	-- CrateCutscene's 2D bits (letterbox, flash) go here, under the cards.
+	sceneLayer = Kit.new("Frame", {
+		Name = "SceneLayer",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 111,
+		Parent = overlay,
+	})
+
 	cardRow = Kit.new("Frame", {
 		Size = UDim2.new(1, 0, 0, 250),
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -783,7 +853,7 @@ function HatchReveal.init(screenGui: ScreenGui)
 	bigTitle = Kit.label({
 		Size = UDim2.new(1, 0, 0, 80),
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.08),
+		Position = UDim2.fromScale(0.5, 0.12), -- below the cutscene letterbox (9%)
 		Text = "",
 		TextSize = 72,
 		Font = UITheme.Fonts.Display,

@@ -250,4 +250,14 @@ function Panels.isOpen(name: string): boolean
 	return entry ~= nil and entry.frame.Visible
 end
 
+-- True while any panel is showing (HUD extras hide behind modals).
+function Panels.anyOpen(): boolean
+	for _, entry in panels do
+		if entry.frame.Visible then
+			return true
+		end
+	end
+	return false
+end
+
 return Panels

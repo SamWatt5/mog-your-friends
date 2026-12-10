@@ -22,6 +22,7 @@ local Menu = require(script.Menu)
 local HUD = require(script.HUD)
 local TaskBar = require(script.TaskBar)
 local GradeJuice = require(script.GradeJuice)
+local GoalTracker = require(script.GoalTracker)
 local HatchReveal = require(script.HatchReveal)
 local CapsulePanel = require(script.CapsulePanel)
 local InventoryPanel = require(script.InventoryPanel)
@@ -103,6 +104,7 @@ function UI.init()
 	-- Last: sizes/positions every always-on piece for this screen (phones,
 	-- tablets, PC) and re-runs on rotation/resize. See UI/Layout.lua.
 	Layout.init(screenGui)
+	GoalTracker.init(screenGui)
 end
 
 UI.init()

@@ -10,11 +10,13 @@ local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
 local TierConfig = require(ReplicatedStorage.Shared.Config.TierConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+local Analytics = require(script.Parent.Parent.Analytics.Analytics)
 local AvatarMorphService = require(script.Parent.Parent.AvatarMorph.AvatarMorphService)
 local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
 local IncomeService = require(script.Parent.Parent.Farming.IncomeService)
 local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
 local EventService = require(script.Parent.Parent.Events.EventService)
+local Perks = require(script.Parent.Parent.Monetization.Perks)
 local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local MogScoreService = {}
@@ -85,6 +87,12 @@ type StreakState = { streak: number, lastAt: number }
 local SESSION_MAX_SECONDS = 90 -- a session older than this is stale (left open, AFK)
 
 local sessions: { [Player]: Session } = {}
+
+-- Task the player is playing right now (Auto-Grind skips it).
+function MogScoreService.getSessionTaskId(player: Player): string?
+	local session = sessions[player]
+	return session and session.taskId
+end
 local streaks: { [Player]: StreakState } = {}
 
 local function getStreakState(player: Player): StreakState
@@ -150,12 +158,15 @@ function MogScoreService.completeTask(player: Player, taskId: string, score: num
 		* IncomeService.getDecayMultiplier(data)
 		* IncomeService.getMultiplier(data)
 		* EventService.getMogMultiplier() -- the income part below already includes it via getRates
+		* Perks.mogMultiplier(data)
 	local mogGain = (flatMog + mogPerSecond * def.incomeSeconds) * multiplier
-	local cloutGain = (def.cloutReward + cloutPerSecond * def.incomeSeconds * TASK_CLOUT_INCOME_SHARE) * multiplier
+	local cloutGain = (def.cloutReward * Perks.cloutMultiplier(data) + cloutPerSecond * def.incomeSeconds * TASK_CLOUT_INCOME_SHARE) * multiplier
 
 	MogScoreService.addMogScore(player, mogGain)
 	CurrencyService.addClout(player, cloutGain)
 	taskCompletedRemote:FireClient(player, taskId, mogGain, cloutGain, grade.id, streak)
+	Analytics.cloutSource(player, cloutGain, Enum.AnalyticsEconomyTransactionType.Gameplay.Name, "Task_" .. taskId)
+	Analytics.minigameGrade(player, taskId, grade.id, finalScore)
 	QuestService.track(player, "task", 1)
 
 	return true, data.mogScore

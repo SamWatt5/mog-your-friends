@@ -10,6 +10,7 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
 local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
+local Perks = require(script.Parent.Parent.Monetization.Perks)
 
 local InventoryService = {}
 
@@ -28,7 +29,7 @@ local changedCallbacks: { (Player) -> () } = {}
 
 -- +1 equip slot per ascension.
 function InventoryService.getMaxEquipped(data): number
-	return math.min(BASE_EQUIP_SLOTS + data.ascensions, MAX_EQUIP_SLOTS)
+	return math.min(BASE_EQUIP_SLOTS + data.ascensions, MAX_EQUIP_SLOTS) + Perks.extraEquipSlots(data)
 end
 
 -- Lets income/visual services react to equip changes without a require cycle.

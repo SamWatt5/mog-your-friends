@@ -29,6 +29,13 @@ local DEFAULT_DATA = {
 	lastDailyDay = 0, -- os.time() // 86400 of the last claimed daily reward
 	lastOnline = 0, -- unix time of the last save, for offline earnings
 	quests = { day = 0, list = {} }, -- daily quests, see Progression/QuestService.lua
+	redeemedCodes = {}, -- [CODE] = true, see Progression/CodeService.lua
+	spins = 0, -- banked extra Spin Wheel spins, see Progression/SpinService.lua
+	lastFreeSpin = 0, -- os.time() of the last free daily spin
+	pendingSpin = 0, -- segment index of a spin not yet paid out (0 = none)
+	indexMilestones = {}, -- ["c3"] = true, Index milestones paid, see Progression/IndexRewardService.lua
+	autoGrindEnabled = true, -- Auto-Grind gamepass toggle, see Monetization/GamepassService.lua
+	tutorialStep = 1, -- 1..4 current step, 5 done, 0 skipped; see Progression/TutorialService.lua
 }
 
 local cache: { [number]: typeof(DEFAULT_DATA) } = {}

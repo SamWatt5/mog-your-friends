@@ -8,6 +8,7 @@ local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 
 local BoostService = require(script.Parent.Parent.Currency.BoostService)
 local EventService = require(script.Parent.Parent.Events.EventService)
+local Perks = require(script.Parent.Parent.Monetization.Perks)
 
 local IncomeService = {}
 
@@ -53,8 +54,8 @@ function IncomeService.getRates(data): (number, number)
 	local multiplier = IncomeService.getMultiplier(data)
 	local mogMultiplier = (1 + IncomeService.getGrindBonus(data)) * IncomeService.getDecayMultiplier(data)
 	-- Server-wide events (2x Clout / Mog Rush); 1 when none is running.
-	return clout * multiplier * EventService.getCloutMultiplier(),
-		mog * multiplier * mogMultiplier * EventService.getMogMultiplier()
+	return clout * multiplier * EventService.getCloutMultiplier() * Perks.cloutMultiplier(data),
+		mog * multiplier * mogMultiplier * EventService.getMogMultiplier() * Perks.mogMultiplier(data)
 end
 
 -- Clout worth `seconds` of income, never less than `minimum`.

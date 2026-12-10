@@ -30,6 +30,11 @@ local QuestPanel = require(script.QuestPanel)
 local EventBanner = require(script.EventBanner)
 local BattlePrompt = require(script.BattlePrompt)
 local TradingPanel = require(script.TradingPanel)
+local SpinPanel = require(script.SpinPanel)
+local PlaytimePanel = require(script.PlaytimePanel)
+local CodesPanel = require(script.CodesPanel)
+local PassesPanel = require(script.PassesPanel)
+local SideMenu = require(script.SideMenu)
 
 local UI = {}
 
@@ -58,6 +63,11 @@ function UI.init()
 	ShopPanel.init(screenGui)
 	LeaderboardPanel.init(screenGui)
 	QuestPanel.init(screenGui)
+	SpinPanel.init(screenGui)
+	PlaytimePanel.init(screenGui)
+	CodesPanel.init(screenGui)
+	PassesPanel.init(screenGui)
+	SideMenu.init(screenGui)
 
 	Menu.init(screenGui, {
 		{ panel = CapsulePanel.NAME, icon = "💊", label = "Capsules", color = UITheme.Colors.Magenta },

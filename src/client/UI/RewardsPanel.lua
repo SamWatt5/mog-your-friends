@@ -87,7 +87,7 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 	Kit.label({
 		Size = UDim2.new(1, 0, 0, 22),
 		Position = UDim2.fromOffset(0, 186),
-		Text = "PLAYTIME GIFTS  ·  stay online to unlock",
+		Text = "PLAYTIME GIFTS  ·  now in 🎁 Gifts on the right",
 		TextSize = 17,
 		Font = Enum.Font.GothamBlack,
 		TextColor3 = UITheme.Colors.Gold,
@@ -107,6 +107,16 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		Parent = giftGrid,
 	})
+
+	Kit.button({
+		Size = UDim2.fromOffset(240, 52),
+		Text = "🎁 Open Gifts",
+		TextSize = 22,
+		LayoutOrder = 0,
+		Parent = giftGrid,
+	}, UITheme.Tags.PrimaryButton, function()
+		Panels.open("Gifts")
+	end)
 
 	local giftButtons = {}
 	for index, gift in RewardConfig.playtime do

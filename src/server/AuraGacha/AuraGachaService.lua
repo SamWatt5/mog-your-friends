@@ -18,12 +18,14 @@ local CapsuleOdds = require(ReplicatedStorage.Shared.CapsuleOdds)
 local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 
 local PlayerDataStore = require(script.Parent.Parent.DataStore.PlayerDataStore)
+local Analytics = require(script.Parent.Parent.Analytics.Analytics)
 local ReceiptService = require(script.Parent.Parent.Monetization.ReceiptService)
 local CurrencyService = require(script.Parent.Parent.Currency.CurrencyService)
 local BoostService = require(script.Parent.Parent.Currency.BoostService)
 local InventoryService = require(script.Parent.InventoryService)
 local AnnouncementService = require(script.Parent.Parent.Social.AnnouncementService)
 local EventService = require(script.Parent.Parent.Events.EventService)
+local Perks = require(script.Parent.Parent.Monetization.Perks)
 local QuestService = require(script.Parent.Parent.Progression.QuestService)
 
 local AuraGachaService = {}
@@ -43,6 +45,7 @@ local function getLuckBonus(data): number
 	return AuraUtil.sumStat(data.equipped, "gachaLuck")
 		+ BoostService.getBonus(data, "gachaLuck")
 		+ EventService.getLuckBonus()
+		+ Perks.luckBonus(data)
 end
 
 local function rollRarity(capsuleId: string, luckBonus: number): string
@@ -191,6 +194,7 @@ openCapsuleRemote.OnServerEvent:Connect(function(player, capsuleId, count)
 		AnnouncementService.notify(player, "Not enough Clout!", "error")
 		return
 	end
+	Analytics.cloutSink(player, capsule.cloutCost * count, Enum.AnalyticsEconomyTransactionType.Shop.Name, "Capsule_" .. capsuleId)
 	AuraGachaService.grantCapsules(player, capsuleId, count)
 end)
 

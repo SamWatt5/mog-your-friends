@@ -216,7 +216,7 @@ function Effects.init(gui: ScreenGui)
 		Name = "Toasts",
 		Size = UDim2.fromOffset(320, 400),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 96),
+		Position = UDim2.new(1, -112, 0, 96),
 		BackgroundTransparency = 1,
 		Parent = screenGui,
 	})

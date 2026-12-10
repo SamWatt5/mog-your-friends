@@ -25,16 +25,9 @@ RewardConfig.daily = {
 } :: { Reward }
 
 -- Minutes of continuous play in this session.
+-- Playtime gifts moved to PlaytimeConfig ("Gifts" on the right menu); kept empty
+-- so the old RewardService/RewardsPanel paths are inert.
 RewardConfig.playtime = {
-	{ minutes = 1, reward = { kind = "clout", amount = 50, incomeSeconds = 30, label = "Clout" } },
-	{ minutes = 3, reward = { kind = "capsule", capsuleId = "Standard", label = "Chopped Capsule" } },
-	{ minutes = 5, reward = { kind = "clout", amount = 150, incomeSeconds = 60, label = "Clout" } },
-	{ minutes = 10, reward = { kind = "boost", boostId = "grind_boost", label = "Grind Boost" } },
-	{ minutes = 15, reward = { kind = "clout", amount = 400, incomeSeconds = 120, label = "Clout" } },
-	{ minutes = 20, reward = { kind = "capsule", capsuleId = "Gym", label = "Gym Rat Capsule" } },
-	{ minutes = 30, reward = { kind = "clout", amount = 1000, incomeSeconds = 300, label = "Clout" } },
-	{ minutes = 45, reward = { kind = "boost", boostId = "luck_boost", label = "Luck Boost" } },
-	{ minutes = 60, reward = { kind = "capsule", capsuleId = "Sigma", label = "Sigma Capsule" } },
 } :: { { minutes: number, reward: Reward } }
 
 return RewardConfig

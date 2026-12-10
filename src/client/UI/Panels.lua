@@ -11,7 +11,7 @@ local Sound = require(script.Parent.Parent.Sound)
 
 local Panels = {}
 
-type PanelEntry = { frame: Frame, onOpen: (() -> ())? }
+type PanelEntry = { frame: Frame, onOpen: (() -> ())?, closing: number }
 
 local panels: { [string]: PanelEntry } = {}
 local screenGui: ScreenGui
@@ -180,12 +180,12 @@ function Panels.create(name: string, title: string, size: Vector2, onOpen: (() -
 			Parent = frame,
 		})
 		Kit.juice(close, 1.12)
+		close:SetAttribute("NoClickSound", true) -- Panels.close plays the close sound
 		close.Activated:Connect(function()
-			Sound.play("click")
 			Panels.close(name)
 		end)
 	else
-		Kit.button({
+		local close = Kit.button({
 			Name = "Close",
 			Size = UDim2.fromOffset(38, 38),
 			Position = UDim2.new(1, -46, 0, 8),
@@ -196,6 +196,7 @@ function Panels.create(name: string, title: string, size: Vector2, onOpen: (() -
 		}, UITheme.Tags.DangerButton, function()
 			Panels.close(name)
 		end)
+		close:SetAttribute("NoClickSound", true)
 	end
 
 	local content = Kit.new("Frame", {
@@ -207,29 +208,61 @@ function Panels.create(name: string, title: string, size: Vector2, onOpen: (() -
 		Parent = frame,
 	})
 
-	panels[name] = { frame = frame, onOpen = onOpen }
+	panels[name] = { frame = frame, onOpen = onOpen, closing = 0 }
 	return frame, content
+end
+
+-- Open/close reactions: open = pop-in with overshoot + whoosh; close = a
+-- quick shrink (0.12s) + soft whoosh, then hide. `closing` is a token so a
+-- re-open during the shrink cancels the pending hide.
+local CLOSE_TIME = 0.12
+
+local function shown(entry: PanelEntry): boolean
+	return entry.frame.Visible and entry.closing == 0
+end
+
+local function hide(entry: PanelEntry, animate: boolean)
+	if not shown(entry) then
+		return
+	end
+	if not animate then
+		entry.frame.Visible = false
+		Kit.resetScale(entry.frame)
+		return
+	end
+	local token = os.clock()
+	entry.closing = token
+	Kit.shrink(entry.frame, 0.82, CLOSE_TIME, function()
+		if entry.closing ~= token then
+			return
+		end
+		entry.closing = 0
+		entry.frame.Visible = false
+		Kit.resetScale(entry.frame)
+	end)
 end
 
 function Panels.close(name: string)
 	local entry = panels[name]
-	if entry then
-		entry.frame.Visible = false
+	if entry and shown(entry) then
+		Sound.play("close")
+		hide(entry, true)
 	end
 end
 
 function Panels.open(name: string)
 	for otherName, entry in panels do
 		if otherName ~= name then
-			entry.frame.Visible = false
+			hide(entry, false) -- swapping panels: the new one's pop is the reaction
 		end
 	end
 	local entry = panels[name]
 	if not entry then
 		return
 	end
+	entry.closing = 0
 	entry.frame.Visible = true
-	Kit.pop(entry.frame, 0.6)
+	Kit.pop(entry.frame, 0.6, 0.25)
 	Sound.play("open")
 	if entry.onOpen then
 		entry.onOpen()
@@ -238,7 +271,7 @@ end
 
 function Panels.toggle(name: string)
 	local entry = panels[name]
-	if entry and entry.frame.Visible then
+	if entry and shown(entry) then
 		Panels.close(name)
 	else
 		Panels.open(name)
@@ -247,13 +280,13 @@ end
 
 function Panels.isOpen(name: string): boolean
 	local entry = panels[name]
-	return entry ~= nil and entry.frame.Visible
+	return entry ~= nil and shown(entry)
 end
 
 -- True while any panel is showing (HUD extras hide behind modals).
 function Panels.anyOpen(): boolean
 	for _, entry in panels do
-		if entry.frame.Visible then
+		if shown(entry) then
 			return true
 		end
 	end

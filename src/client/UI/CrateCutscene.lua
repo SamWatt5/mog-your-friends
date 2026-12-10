@@ -38,6 +38,7 @@ local MutationConfig = require(ReplicatedStorage.Shared.Config.MutationConfig)
 
 local Kit = require(script.Parent.Kit)
 local Layout = require(script.Parent.Layout)
+local Effects = require(script.Parent.Effects)
 local CrateModels = require(script.Parent.Parent.World.CrateModels)
 
 local CrateCutscene = {}
@@ -59,7 +60,30 @@ local TEX = {
 	core = "rbxasset://textures/particles/explosion01_core_main.dds",
 	shock = "rbxasset://textures/particles/explosion01_shockwave_main.dds",
 	smoke = "rbxasset://textures/particles/smoke_main.dds",
+	glow = "rbxasset://textures/particles/explosion01_implosion_main.dds", -- soft radial: beam light
 }
+
+-- Soft light beam (rays, pillar): additive, camera-facing, the radial glow
+-- texture stretched along it so it feathers at the edges and both ends.
+local function softBeam(parent: Instance, a0: Attachment, a1: Attachment, color: Color3, width: number): Beam
+	local beam = Instance.new("Beam")
+	beam.Attachment0 = a0
+	beam.Attachment1 = a1
+	beam.Texture = TEX.glow
+	beam.TextureMode = Enum.TextureMode.Stretch
+	beam.TextureLength = 1
+	beam.TextureSpeed = 0
+	beam.FaceCamera = true
+	beam.LightEmission = 1
+	beam.LightInfluence = 0
+	beam.Segments = 1
+	beam.Width0 = width
+	beam.Width1 = width
+	beam.Color = ColorSequence.new(color)
+	beam.Transparency = NumberSequence.new(0)
+	beam.Parent = parent
+	return beam
+end
 
 local EMOJI = { "✨", "💎", "🔥", "⭐", "💰", "🗿", "💪", "👑", "🤑", "😎", "🪙", "💯" }
 local CONFETTI = {
@@ -245,7 +269,7 @@ local function newSession(opts)
 	self.silent = opts.silent or false
 	self.sim = Sim.new()
 	self.crates = {}
-	self.rays = {} -- { beam, att, angle, len, speed, rainbow }
+	self.rays = {} -- { beam, a0, a1, angle, len, speed, rainbow }
 	self.pillars = {} -- { beam, rainbow }
 	self.billboards = {} -- { gui, bob }
 	self.charge = 0
@@ -311,43 +335,34 @@ function Session:land(crate)
 		fx:Destroy()
 	end)
 	self.trauma = math.min(1, (self.trauma or 0) + 0.35)
-	self:sound("pop")
+	self:sound("thud")
 end
 
+-- Sunburst behind a burst crate: `count` soft spokes, drawn as count/2
+-- beams through the centre (each beam's texture is brightest in the middle).
 function Session:addRays(center: Vector3, color: Color3, count: number, len: number, rainbow: boolean)
 	local anchor = anchorPart(self.folder, CFrame.new(center))
-	local origin = Instance.new("Attachment")
-	origin.Parent = anchor
-	for i = 1, count do
-		local tip = Instance.new("Attachment")
-		tip.Parent = anchor
-		local beam = Instance.new("Beam")
-		beam.Attachment0 = origin
-		beam.Attachment1 = tip
-		beam.FaceCamera = true
-		beam.LightEmission = 1
-		beam.LightInfluence = 0
-		beam.Segments = 1
-		beam.Width0 = 0.3
-		beam.Width1 = 0.1
-		beam.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.25))
-		beam.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.05),
-			NumberSequenceKeypoint.new(0.6, 0.5),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		beam.Parent = anchor
+	local beams = math.max(3, math.ceil(count / 2))
+	for i = 1, beams do
+		local a0 = Instance.new("Attachment")
+		a0.Parent = anchor
+		local a1 = Instance.new("Attachment")
+		a1.Parent = anchor
+		local maxLen = len * 2.2 * rand(0.8, 1.15) -- the visible spoke is ~40% of the beam
+		local beam = softBeam(anchor, a0, a1, color:Lerp(Color3.new(1, 1, 1), 0.25), maxLen * 0.17 * rand(0.8, 1.2))
+		beam.Transparency = NumberSequence.new(0.2)
 		local ray = {
 			beam = beam,
-			tip = tip,
+			a0 = a0,
+			a1 = a1,
 			center = center,
-			angle = (i / count) * math.pi * 2,
+			angle = (i / beams) * math.pi + rand(-0.12, 0.12),
 			len = 0.5,
-			maxLen = len * rand(0.75, 1.15),
-			width = len * 0.22 * rand(0.7, 1.2),
+			maxLen = maxLen,
+			width = beam.Width0,
 			speed = 0.35,
 			rainbow = rainbow,
-			hueOffset = i / count,
+			hueOffset = i / beams,
 		}
 		table.insert(self.rays, ray)
 	end
@@ -355,28 +370,18 @@ end
 
 function Session:addPillar(ground: Vector3, color: Color3, rainbow: boolean)
 	local anchor = anchorPart(self.folder, CFrame.new(ground))
+	-- Half the radial texture (TextureLength 0.5, top -> ground): brightest
+	-- at the crate, feathering out up into the sky.
 	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 60, 0)
 	a0.Parent = anchor
 	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, 70, 0)
+	a1.Position = Vector3.new(0, -0.3, 0)
 	a1.Parent = anchor
-	local beam = Instance.new("Beam")
-	beam.Attachment0 = a0
-	beam.Attachment1 = a1
-	beam.FaceCamera = true
-	beam.LightEmission = 1
-	beam.LightInfluence = 0
-	beam.Segments = 1
-	beam.Width0 = 0.5
-	beam.Width1 = 0.5
-	beam.Color = ColorSequence.new(color)
-	beam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.1),
-		NumberSequenceKeypoint.new(0.5, 0.35),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	beam.Parent = anchor
-	tween(beam, 0.35, { Width0 = 2.8, Width1 = 4 }, Enum.EasingStyle.Back)
+	local beam = softBeam(anchor, a0, a1, color, 1)
+	beam.TextureLength = 0.5
+	beam.Transparency = NumberSequence.new(0.05)
+	tween(beam, 0.35, { Width0 = 9, Width1 = 9 }, Enum.EasingStyle.Back)
 	table.insert(self.pillars, { beam = beam, rainbow = rainbow })
 end
 
@@ -625,16 +630,14 @@ function Session:burst(crate, opts)
 	self.trauma = math.min(1, (self.trauma or 0) + (if isBest then 0.55 + rank * 0.06 else 0.3))
 	self.punch = (self.punch or 0) + (if isBest then 9 else 4)
 	if self.flash then
-		self.flash.BackgroundColor3 = if rank >= MYTHIC_RANK and isBest then Color3.new(1, 1, 1) else color
-		self.flash.BackgroundTransparency = if isBest then 0.05 else 0.45
-		if rank >= MYTHIC_RANK and isBest then
-			task.delay(0.1, function()
-				if self.flash then
-					self.flash.BackgroundColor3 = color
-				end
-			end)
-		end
-		tween(self.flash, if rank >= MYTHIC_RANK then 0.9 else 0.45, { BackgroundTransparency = 1 })
+		-- Soft radial flash (bright centre, feathered edges) + a ring.
+		Effects.softFlash(self.flash, color, {
+			peak = if isBest then (if rank >= MYTHIC_RANK then 0.05 else 0.2) else 0.5,
+			white = rank >= MYTHIC_RANK and isBest,
+			duration = if rank >= MYTHIC_RANK then 0.75 else 0.45,
+			ring = isBest,
+			zIndex = 112,
+		})
 	end
 	self:sound(if rank >= MYTHIC_RANK then "legendary" elseif rank >= 4 then "reward" else "pop")
 	if isBest then
@@ -690,6 +693,12 @@ function Session:step(dt: number)
 		c.info.light.Range = 10 + k * 8
 		c.info.sparkle.Rate = 6 + k * 40
 		c.info.sparkle.Color = ColorSequence.new(glow:Lerp(Color3.new(1, 1, 1), 0.3))
+		local leak = c.info.leak
+		if leak then
+			-- Light spills out of the lid as it charges, flaring on heart-beats.
+			leak.Color = ColorSequence.new(glow)
+			leak.Transparency = NumberSequence.new(math.clamp(1 - (k * 1.1 + c.beat * 0.6), 0, 1))
+		end
 		c.beat = math.max(0, c.beat - dt * 3)
 	end
 
@@ -703,8 +712,11 @@ function Session:step(dt: number)
 			ray.len += (ray.maxLen - ray.len) * math.min(1, dt * 8)
 			ray.angle += ray.speed * dt
 			local dir = right * math.cos(ray.angle) + up * math.sin(ray.angle)
-			ray.tip.WorldPosition = ray.center + dir * ray.len
-			ray.beam.Width1 = ray.width * (ray.len / ray.maxLen)
+			ray.a0.WorldPosition = ray.center - dir * ray.len
+			ray.a1.WorldPosition = ray.center + dir * ray.len
+			local w = ray.width * (ray.len / ray.maxLen)
+			ray.beam.Width0 = w
+			ray.beam.Width1 = w
 			if ray.rainbow then
 				ray.beam.Color = ColorSequence.new(Color3.fromHSV((hue + ray.hueOffset) % 1, 0.8, 1))
 			end
@@ -906,7 +918,8 @@ function CrateCutscene.start(capsuleId: string, results, ctx)
 			local bottom = Kit.new("Frame", { Size = UDim2.fromScale(1, 0.09), Position = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 111, Parent = ui })
 			tween(top, 0.35, { Position = UDim2.fromScale(0, 0) })
 			tween(bottom, 0.35, { Position = UDim2.fromScale(0, 0.91) })
-			self.flash = Kit.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 112, Parent = ui })
+			-- Layer for the soft burst flashes (Effects.softFlash).
+			self.flash = Kit.new("Frame", { Name = "Flash", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 112, Parent = ui })
 		end
 
 		local cc = Instance.new("ColorCorrectionEffect")

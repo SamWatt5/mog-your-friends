@@ -10,6 +10,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Sound = require(script.Parent.Parent.Sound)
 
@@ -23,7 +24,7 @@ local KIND_ICONS = {
 	task = "💪",
 	capsule = "💊",
 	epicHatch = "✨",
-	clout = "$",
+	clout = "💰",
 	battleWin = "⚔️",
 }
 
@@ -103,6 +104,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 			TextSize = 34,
 			Parent = frame,
 		})
+		Art.setEmoji(icon, "📜")
 		local title = Kit.label({
 			Size = UDim2.new(1, -210, 0, 24),
 			Position = UDim2.fromOffset(66, 10),
@@ -171,7 +173,7 @@ function QuestPanel.init(_screenGui: ScreenGui)
 		card.frame.Visible = true
 		card.questIndex = quest.index
 		card.claimable = claimable
-		card.icon.Text = KIND_ICONS[quest.kind] or "📜"
+		Art.setEmoji(card.icon, KIND_ICONS[quest.kind] or "📜")
 		card.title.Text = quest.text
 		card.reward.Text = "Reward: " .. quest.rewardText
 		card.progressText.Text = ("%s / %s"):format(Format.abbreviate(quest.progress), Format.abbreviate(quest.target))

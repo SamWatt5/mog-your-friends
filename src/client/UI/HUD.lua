@@ -13,6 +13,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
 local Art = require(script.Parent.Art)
+local Sound = require(script.Parent.Parent.Sound)
 
 local HUD = {}
 
@@ -156,8 +157,16 @@ function HUD.init(screenGui: ScreenGui)
 			mogSub.Text = tier.name .. "  ·  MAX — Ascend!"
 		end
 		mogSub.TextColor3 = tier.color
-		if lastTierIndex and tierIndex ~= lastTierIndex then
-			Kit.pop(mogCard, 1.25)
+		if lastTierIndex and tierIndex > lastTierIndex then
+			-- Tier up: big card pop + tier-coloured flash and ring (the
+			-- celebration banner/sound comes from Effects).
+			-- (Cards sit in a UIListLayout: no card scale, it would shove the row.)
+			Kit.flash(mogCard, tier.color, 0.3)
+			Kit.ripple(mogCard, nil, tier.color)
+			Kit.pop(mogValue, 1.35, 0.25)
+			Kit.pop(mogSub, 1.3, 0.25)
+		elseif lastTierIndex and tierIndex ~= lastTierIndex then
+			Kit.flash(mogCard, Color3.new(0, 0, 0), 0.6)
 		end
 		lastTierIndex = tierIndex
 	end)
@@ -170,13 +179,45 @@ function HUD.init(screenGui: ScreenGui)
 		cloutSub.Text = text
 	end)
 
-	-- Subtle pulse each time passive income lands, so it feels like money printing.
+	-- Counter reactions. Passive income (a gain about the size of the
+	-- per-second rate) gets a silent number bump so it feels like money
+	-- printing; bigger gains (rewards, sales) bounce the number harder with
+	-- a tick, throttled in Sound. Spending dips the number.
+	local incomeRate, mogRate = 0, 0
+	State.observe("income", function(income)
+		if type(income) == "table" then
+			incomeRate = if type(income.clout) == "number" then income.clout else 0
+			mogRate = if type(income.mog) == "number" then income.mog else 0
+		end
+	end)
 	local lastClout = nil
 	State.observe("clout", function(clout)
-		if lastClout and clout > lastClout then
-			Kit.pop(cloutCard, 0.96)
+		if lastClout then
+			local delta = clout - lastClout
+			if delta > math.max(incomeRate * 1.5, 1) then
+				Kit.pop(cloutValue, 1.22, 0.22)
+				Kit.flash(cloutCard, UITheme.Colors.Gold, 0.75)
+				Sound.play("tick")
+			elseif delta > 0 then
+				Kit.pop(cloutValue, 1.08, 0.18)
+			elseif delta < 0 then
+				Kit.pop(cloutValue, 0.85, 0.2)
+			end
 		end
 		lastClout = clout
+	end)
+	local lastMog = nil
+	State.observe("mogScore", function(mogScore)
+		if lastMog then
+			local delta = mogScore - lastMog
+			if delta > math.max(mogRate * 1.5, 1) then
+				Kit.pop(mogValue, 1.22, 0.22)
+				Sound.play("tick")
+			elseif delta > 0 then
+				Kit.pop(mogValue, 1.08, 0.18)
+			end
+		end
+		lastMog = mogScore
 	end)
 end
 

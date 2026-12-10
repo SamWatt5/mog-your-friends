@@ -20,6 +20,7 @@ local CapsuleConfig = require(ReplicatedStorage.Shared.Config.CapsuleConfig)
 local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Layout = require(script.Parent.Layout)
 local State = require(script.Parent.Parent.State)
@@ -138,12 +139,13 @@ end
 
 ---------------------------------------------------------------- goal pick
 
-type Goal = { text: string, button: string?, action: (() -> ())?, color: Color3 }
+type Goal = { icon: string, text: string, button: string?, action: (() -> ())?, color: Color3 }
 
 local function pickGoal(): Goal?
 	if questClaimable then
 		return {
-			text = "📜 Quest complete - claim your reward!",
+			icon = "📜",
+			text = "Quest complete - claim your reward!",
 			button = "CLAIM",
 			action = function()
 				Panels.open("Quests")
@@ -155,7 +157,8 @@ local function pickGoal(): Goal?
 	local zone = bestZone()
 	if zone and currentZoneId() == ZoneConfig.HUB then
 		return {
-			text = ("%s %s pays x%s - go there!"):format(zone.icon, zone.name, tostring(zone.zoneMultiplier)),
+			icon = zone.icon,
+			text = ("%s pays x%s - go there!"):format(zone.name, tostring(zone.zoneMultiplier)),
 			button = "SHOW ME",
 			action = function()
 				local world = workspace:FindFirstChild("World")
@@ -181,7 +184,8 @@ local function pickGoal(): Goal?
 		end
 		if affordable then
 			return {
-				text = ("🥚 You can afford a %s!"):format(affordable.name or affordable.id),
+				icon = "🥚",
+				text = ("You can afford a %s!"):format(affordable.name or affordable.id),
 				button = "HATCH",
 				action = function()
 					Panels.open("Capsules")
@@ -231,6 +235,21 @@ function GoalTracker.init(screenGui: ScreenGui)
 	sizeLimit.MinTextSize = 12
 	sizeLimit.Parent = goalLabel
 
+	-- Sticker for the current goal, hanging off the panel's left edge (the
+	-- emoji goes back into the text when there's no art for it).
+	local goalIcon = Kit.new("ImageLabel", {
+		Name = "GoalIcon",
+		Size = UDim2.fromOffset(44, 44),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(0, 8, 0.5, 0),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Rotation = -10,
+		Visible = false,
+		ZIndex = goalLabel.ZIndex + 2,
+		Parent = root,
+	})
+
 	local currentAction: (() -> ())? = nil
 	local actionButton = Kit.button({
 		Name = "Action",
@@ -277,11 +296,15 @@ function GoalTracker.init(screenGui: ScreenGui)
 			lastText = ""
 			return
 		end
-		if goal.text ~= lastText then
-			lastText = goal.text
+		local iconArt = Art.emoji(goal.icon)
+		local text = if iconArt then goal.text else goal.icon .. " " .. goal.text
+		goalIcon.Image = iconArt or ""
+		goalIcon.Visible = iconArt ~= nil
+		if text ~= lastText then
+			lastText = text
 			Kit.pop(root, 0.92)
 		end
-		goalLabel.Text = goal.text
+		goalLabel.Text = text
 		goalLabel.TextColor3 = UITheme.Colors.TextPrimary
 		tag.TextColor3 = goal.color
 		actionButton.Visible = goal.button ~= nil

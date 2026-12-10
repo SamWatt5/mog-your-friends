@@ -9,6 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Net = require(ReplicatedStorage.Shared.Net)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
+local Kit = require(script.Parent.Parent.UI.Kit)
+local Sound = require(script.Parent.Parent.Sound)
+
 local showInteractMenuRemote = Net.get("ShowInteractMenu")
 local requestBattleRemote = Net.get("RequestBattle")
 local requestRhythmBattleRemote = Net.get("RequestRhythmBattle")
@@ -42,8 +45,24 @@ title.ZIndex = 51
 title.Parent = menu
 UITheme.tag(title, UITheme.Tags.Title)
 
-local function hideMenu()
-	menu.Visible = false
+local closingToken = 0
+
+-- Quick shrink + soft sound, then hide (a re-open cancels the hide).
+local function hideMenu(sound: string?)
+	if not menu.Visible then
+		return
+	end
+	closingToken += 1
+	local token = closingToken
+	if sound then
+		Sound.play(sound)
+	end
+	Kit.shrink(menu, 0.8, 0.1, function()
+		if token == closingToken then
+			menu.Visible = false
+			Kit.resetScale(menu)
+		end
+	end)
 end
 
 local function makeButton(labelText: string, yOffset: number, onClick: () -> (), tag: string?)
@@ -56,10 +75,12 @@ local function makeButton(labelText: string, yOffset: number, onClick: () -> (),
 	button.Parent = menu
 	UITheme.tag(button, tag or UITheme.Tags.PrimaryButton)
 
+	-- Tagged buttons get Kit's hover/press/click reaction automatically.
 	button.MouseButton1Click:Connect(function()
 		onClick()
-		hideMenu()
+		hideMenu(if tag == UITheme.Tags.DangerButton then "goodbye" else nil)
 	end)
+	return button
 end
 
 makeButton("Aura Battle", 36, function()
@@ -89,7 +110,10 @@ showInteractMenuRemote.OnClientEvent:Connect(function(targetUserId: number)
 	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
 	title.Text = targetPlayer and ("Interact with " .. targetPlayer.Name) or "Interact"
 	menu:SetAttribute("TargetUserId", targetUserId)
+	closingToken += 1 -- cancel a pending hide
 	menu.Visible = true
+	Kit.pop(menu, 0.6, 0.25)
+	Sound.play("open")
 end)
 
 return NearbyInteractionController

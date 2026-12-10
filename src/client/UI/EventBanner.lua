@@ -12,6 +12,7 @@ local EventConfig = require(ReplicatedStorage.Shared.Config.EventConfig)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 
 local EventBanner = {}
 
@@ -50,6 +51,27 @@ function EventBanner.init(screenGui: ScreenGui)
 		Parent = pill,
 	})
 	Kit.textStroke(label, 2)
+	-- Sticker icon hanging off the pill's left end; hidden (emoji stays in
+	-- the text instead) when there's no art for the current icon.
+	local icon = Kit.new("ImageLabel", {
+		Name = "Icon",
+		Size = UDim2.fromOffset(38, 38),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 6, 0.5, 0),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Visible = false,
+		ZIndex = 7,
+		Parent = pill,
+	})
+
+	-- "<emoji> text": the emoji goes on the sticker when it has art.
+	local function show(emoji: string, text: string)
+		local art = Art.emoji(emoji)
+		icon.Visible = art ~= nil
+		icon.Image = art or ""
+		label.Text = if art then text else emoji .. " " .. text
+	end
 
 	local activeId: string? = nil
 	local styled = false
@@ -84,11 +106,11 @@ function EventBanner.init(screenGui: ScreenGui)
 		local now = workspace:GetServerTimeNow()
 		local def = state.name and EventConfig.byId[state.name]
 		if def and state.endsAt then
-			label.Text = ("%s %s · %s"):format(def.icon, def.label, clock(state.endsAt - now))
+			show(def.icon, ("%s · %s"):format(def.label, clock(state.endsAt - now)))
 		elseif state.nextAt and state.nextAt > now then
-			label.Text = "⏳ Next event in " .. clock(state.nextAt - now)
+			show("⏳", "Next event in " .. clock(state.nextAt - now))
 		else
-			label.Text = "⏳ Event starting..."
+			show("⏳", "Event starting...")
 		end
 	end
 

@@ -22,6 +22,7 @@ local ZoneConfig = require(ReplicatedStorage.Shared.Config.ZoneConfig)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Effects = require(script.Parent.Effects)
 local Sound = require(script.Parent.Parent.Sound)
 local Minigames = require(script.Parent.Parent.Minigames)
@@ -101,7 +102,7 @@ local function refreshStreakPill(pop: boolean)
 	end
 	pill.Visible = true
 	local bonus = math.floor((TaskConfig.streakMultiplier(streak) - 1) * 100 + 0.5)
-	label.Text = ("🔥 x%d STREAK  ·  +%d%%"):format(streak, bonus)
+	label.Text = (if Art.emoji("🔥") then "x%d STREAK  ·  +%d%%" else "🔥 x%d STREAK  ·  +%d%%"):format(streak, bonus)
 	label.TextColor3 = if streak >= TaskConfig.STREAK_CAP then UITheme.Colors.Gold else UITheme.Colors.TextPrimary
 	if pop then
 		Kit.pop(pill, 0.6)
@@ -149,7 +150,9 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 
 	-- Icon/TaskName sizes are re-tuned by UI/Layout on small screens (cards
 	-- are scaled through their UIScale; names stay readable).
-	Kit.label({
+	-- Stays a TextLabel (Layout resizes it by name); Art.setEmoji puts the
+	-- sticker image inside it, or leaves the emoji text when there's no art.
+	local iconLabel = Kit.label({
 		Name = "Icon",
 		Size = UDim2.new(1, 0, 0, 44),
 		Position = UDim2.fromOffset(0, 8),
@@ -158,6 +161,7 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		ZIndex = 3,
 		Parent = card,
 	})
+	Art.setEmoji(iconLabel, icon)
 	Kit.label({
 		Name = "TaskName",
 		Size = UDim2.new(1, -8, 0, 30),
@@ -286,6 +290,22 @@ local function buildStreakPill(screenGui: ScreenGui, barHeight: number)
 		TextSize = 17,
 		Parent = pill,
 	}, UITheme.Tags.Title)
+	-- Fire sticker hanging off the pill's left end (text keeps the emoji
+	-- when there's no art).
+	local fireArt = Art.emoji("🔥")
+	if fireArt then
+		Kit.new("ImageLabel", {
+			Name = "Icon",
+			Size = UDim2.fromOffset(42, 42),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, 4, 0.5, -2),
+			BackgroundTransparency = 1,
+			Image = fireArt,
+			ScaleType = Enum.ScaleType.Fit,
+			ZIndex = label.ZIndex + 1,
+			Parent = pill,
+		})
+	end
 	local track = Kit.new("Frame", {
 		Name = "Timer",
 		Size = UDim2.new(1, -28, 0, 3),

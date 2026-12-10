@@ -11,6 +11,7 @@ local RewardConfig = require(ReplicatedStorage.Shared.Config.RewardConfig)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Sound = require(script.Parent.Parent.Sound)
 
@@ -22,6 +23,17 @@ local RewardsPanel = {}
 RewardsPanel.NAME = "Rewards"
 
 local ICONS = { clout = "$", capsule = "💊", boost = "⚡" }
+
+-- Real art per reward kind: the Clout coin / Standard capsule, the bolt
+-- sticker for boosts. nil keeps the text icon above.
+local function iconArt(kind: string): string?
+	if kind == "clout" then
+		return Art.get("currency", "Clout")
+	elseif kind == "capsule" then
+		return Art.get("capsule", "Standard")
+	end
+	return Art.emoji(ICONS[kind])
+end
 
 local claimableListeners: { (boolean) -> () } = {}
 
@@ -66,7 +78,7 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 		cell:SetAttribute("KeepStroke", true) -- gold outline marks today over the card art
 		local stroke = Kit.stroke(cell, UITheme.Colors.Violet, 1.5, 0.6)
 		Kit.label({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 4), Text = "Day " .. day, TextSize = 12, TextColor3 = UITheme.Colors.TextSecondary, Parent = cell })
-		Kit.label({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 24), Text = ICONS[reward.kind], TextSize = 30, TextColor3 = UITheme.Colors.Gold, Parent = cell })
+		Kit.icon({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 24), TextSize = 30, TextColor3 = UITheme.Colors.Gold, Parent = cell }, iconArt(reward.kind), ICONS[reward.kind])
 		Kit.label({ Size = UDim2.new(1, -6, 0, 32), Position = UDim2.fromOffset(3, 60), Text = rewardText(reward), TextSize = 11, TextWrapped = true, Parent = cell })
 		dayCells[day] = { cell = cell, stroke = stroke }
 	end
@@ -123,7 +135,7 @@ function RewardsPanel.init(_screenGui: ScreenGui)
 		local button = Kit.button({ Text = "", LayoutOrder = index, Parent = giftGrid }, UITheme.Tags.ToggleButton, function()
 			claimPlaytimeRemote:FireServer(index)
 		end)
-		Kit.label({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 6), Text = ICONS[gift.reward.kind], TextSize = 28, TextColor3 = UITheme.Colors.Gold, Parent = button })
+		Kit.icon({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 6), TextSize = 28, TextColor3 = UITheme.Colors.Gold, Parent = button }, iconArt(gift.reward.kind), ICONS[gift.reward.kind])
 		Kit.label({ Size = UDim2.new(1, -6, 0, 28), Position = UDim2.fromOffset(3, 40), Text = rewardText(gift.reward), TextSize = 11, TextWrapped = true, Parent = button })
 		local status = Kit.label({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, -26), Text = "", TextSize = 15, Parent = button })
 		giftButtons[index] = { button = button, status = status, minutes = gift.minutes }

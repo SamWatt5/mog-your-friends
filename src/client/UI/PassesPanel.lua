@@ -12,6 +12,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local GamepassConfig = require(ReplicatedStorage.Shared.Config.GamepassConfig)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 
 local requestRemote = Net.get("RequestPasses")
@@ -109,6 +110,7 @@ function PassesPanel.init(_screenGui: ScreenGui)
 			Parent = card,
 		})
 		Kit.textStroke(icon, 2)
+		Art.setEmoji(icon, pass.icon)
 		local name = Kit.label({
 			Size = UDim2.new(1, -230, 0, 28),
 			Position = UDim2.fromOffset(82, 8),

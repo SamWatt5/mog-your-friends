@@ -17,6 +17,7 @@ local PetConfig = require(ReplicatedStorage.Shared.Config.PetConfig)
 local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Sound = require(script.Parent.Parent.Sound)
 local PetViewport = require(script.Parent.Parent.Pets.PetViewport)
@@ -193,7 +194,7 @@ local function play(eggId: string, results)
 	overlay.Visible = true
 	overlay.BackgroundTransparency = 1
 	TweenService:Create(overlay, TweenInfo.new(0.2), { BackgroundTransparency = 0.25 }):Play()
-	eggLabel.Text = if egg then "🥚" else "🎁"
+	Art.setEmoji(eggLabel, if egg then "🥚" else "🎁")
 	eggLabel.Visible = true
 	eggLabel.Rotation = 0
 	eggLabel.Size = UDim2.fromOffset(170, 170)
@@ -344,6 +345,7 @@ local function buildEggCard(parent: Instance, egg, order: number)
 		TextScaled = true,
 		Parent = card,
 	})
+	Art.setEmoji(icon, egg.emoji)
 	local nameLabel = Kit.label({
 		Size = UDim2.fromOffset(260, 28),
 		Position = UDim2.fromOffset(84, 8),

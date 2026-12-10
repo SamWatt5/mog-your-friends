@@ -22,6 +22,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local TaskConfig = require(ReplicatedStorage.Shared.Config.TaskConfig)
 
 local Kit = require(script.Parent.Kit)
+local Effects = require(script.Parent.Effects)
 local Art = require(script.Parent.Art)
 local Sound = require(script.Parent.Parent.Sound)
 
@@ -36,6 +37,7 @@ local GradeJuice = {}
 local screenGui: ScreenGui? = nil
 local edges: { Frame } = {}
 local fire: TextLabel? = nil
+local fireGlow: ImageLabel? = nil -- soft orange glow behind the streak fire
 local fireHome: Frame? = nil
 local streak = 0
 local playing = false
@@ -144,6 +146,34 @@ local function stamp(text: string, color: Color3, big: boolean)
 	local stroke = Kit.textStroke(label, if big then 6 else 4, UITheme.Colors.Outline)
 	local scale = Kit.new("UIScale", { Scale = 3.2, Parent = holder })
 
+	-- Behind the stamp: a soft colour glow and a turning sunburst (PERFECT
+	-- gets more, longer spokes), both fading in with the slam.
+	local view = gui.AbsoluteSize
+	local short = math.min(view.X, view.Y)
+	local backGlow = Effects.vfxImage("glow", {
+		Name = "GradeStampGlow",
+		Size = UDim2.fromOffset(short * (if big then 1.5 else 1.1), short * (if big then 1.1 else 0.8)),
+		Position = UDim2.fromScale(0.5, 0.4),
+		ImageColor3 = color,
+		ImageTransparency = 1,
+		ZIndex = Z_STAMP - 1,
+		Parent = gui,
+	})
+	local burst, spokes = Effects.sunburst(gui, UDim2.fromScale(0.5, 0.4), {
+		count = if big then 8 else 5,
+		width = short * (if big then 0.16 else 0.12),
+		length = short * (if big then 1.6 else 1.1),
+		zIndex = Z_STAMP - 1,
+		color = color:Lerp(Color3.new(1, 1, 1), 0.35),
+		transparency = 1,
+		spin = if big then 40 else 25,
+	})
+	burst.Name = "GradeStampRays"
+	TweenService:Create(backGlow, TweenInfo.new(0.2), { ImageTransparency = 0.25 }):Play()
+	for _, spoke in spokes do
+		TweenService:Create(spoke, TweenInfo.new(0.25), { ImageTransparency = if big then 0.3 else 0.5 }):Play()
+	end
+
 	-- Slam in.
 	local slam = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	TweenService:Create(scale, slam, { Scale = 1 }):Play()
@@ -151,6 +181,13 @@ local function stamp(text: string, color: Color3, big: boolean)
 	TweenService:Create(label, TweenInfo.new(0.12), { TextTransparency = 0 }):Play()
 	task.wait(0.2)
 	Sound.play("shake")
+	Effects.sparkleBurst(gui, Vector2.new(view.X * 0.5, view.Y * 0.4), color, if big then 12 else 7, {
+		radius = short * (if big then 0.38 else 0.26),
+		size = math.clamp(short * 0.08, 26, 60),
+		zIndex = Z_STAMP + 1,
+		duration = 0.7,
+		glow = false,
+	})
 
 	-- Impact shake, then a gentle wobble while it holds.
 	local home = holder.Position
@@ -177,8 +214,14 @@ local function stamp(text: string, color: Color3, big: boolean)
 		TweenService:Create(stroke, out, { Transparency = 1 }):Play()
 	end
 	TweenService:Create(scale, out, { Scale = 0.8 }):Play()
+	TweenService:Create(backGlow, out, { ImageTransparency = 1 }):Play()
+	for _, spoke in spokes do
+		TweenService:Create(spoke, out, { ImageTransparency = 1 }):Play()
+	end
 	task.delay(0.32, function()
 		holder:Destroy()
+		backGlow:Destroy()
+		burst:Destroy()
 	end)
 end
 
@@ -203,6 +246,9 @@ local function coinBurst(count: number, amount: number)
 	local image = Art.get("currency", "Clout")
 	local coinSize = math.clamp(math.floor(math.min(view.X, view.Y) * 0.07), 28, 56)
 	local lastSound = 0
+	local lastGlint = 0
+	-- Gold glint pop where the coins spray from.
+	Effects.sparkleBurst(gui, origin, UITheme.Colors.Gold, 6, { radius = coinSize * 2.2, size = coinSize * 0.9, zIndex = Z_COIN - 1, duration = 0.5 })
 
 	for i = 1, count do
 		local coin = Kit.icon({
@@ -235,6 +281,11 @@ local function coinBurst(count: number, amount: number)
 			if os.clock() - lastSound > 0.07 then
 				lastSound = os.clock()
 				Sound.play("coin")
+			end
+			-- A little star glint as coins land in the counter (throttled).
+			if os.clock() - lastGlint > 0.15 then
+				lastGlint = os.clock()
+				Effects.sparkleBurst(gui, target, UITheme.Colors.Gold, 3, { radius = coinSize * 0.9, size = coinSize * 0.7, zIndex = Z_COIN, duration = 0.35, glow = false })
 			end
 			if anchor and anchor.Parent then
 				Kit.pop(anchor, 1.12)
@@ -334,6 +385,10 @@ local function ensureFire(): TextLabel?
 	if fire then
 		fire:Destroy()
 	end
+	if fireGlow then
+		fireGlow:Destroy()
+		fireGlow = nil
+	end
 	local label = Kit.label({
 		Name = "StreakFire",
 		Size = UDim2.fromOffset(40, 40),
@@ -354,6 +409,17 @@ local function ensureFire(): TextLabel?
 		label.Parent = gui
 		fireHome = nil
 	end
+	-- Soft flame-coloured glow behind the emoji (a sibling one ZIndex
+	-- below, so it sits under the fire); refreshFire keeps it in step.
+	fireGlow = Effects.vfxImage("glow", {
+		Name = "StreakFireGlow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ImageColor3 = Color3.fromRGB(255, 120, 30),
+		ImageTransparency = 0.35,
+		ZIndex = label.ZIndex - 1,
+		Visible = false,
+		Parent = label.Parent,
+	})
 	fire = label
 	return label
 end
@@ -363,8 +429,12 @@ local function refreshFire(grew: boolean)
 	if not label then
 		return
 	end
+	local glowLabel = fireGlow
 	if streak <= 0 then
 		label.Visible = false
+		if glowLabel then
+			glowLabel.Visible = false
+		end
 		return
 	end
 	local capped = math.min(streak, TaskConfig.STREAK_CAP)
@@ -372,6 +442,14 @@ local function refreshFire(grew: boolean)
 	label.Visible = true
 	label.Size = UDim2.fromOffset(size, size)
 	label.TextColor3 = if streak >= TaskConfig.STREAK_CAP then UITheme.Colors.Gold else UITheme.Colors.TextPrimary
+	if glowLabel then
+		-- Centre the glow on the fire (label is anchored bottom-right).
+		local center = label.Position - UDim2.fromOffset(size * (label.AnchorPoint.X - 0.5), size * (label.AnchorPoint.Y - 0.5))
+		local glowSize = size * (2.2 + capped / TaskConfig.STREAK_CAP)
+		glowLabel.Position = center
+		glowLabel.Size = UDim2.fromOffset(glowSize, glowSize)
+		glowLabel.Visible = true
+	end
 	if grew then
 		Kit.pop(label, 1.5)
 	end
@@ -436,6 +514,11 @@ function GradeJuice.init(gui: ScreenGui)
 			if label and label.Visible then
 				local t = os.clock()
 				label.Rotation = math.sin(t * 9) * 6
+				local glowLabel = fireGlow
+				if glowLabel and glowLabel.Visible then
+					-- Flicker: the glow breathes a little out of step with the sway.
+					glowLabel.ImageTransparency = 0.35 + 0.15 * math.sin(t * 13) + 0.05 * math.sin(t * 31)
+				end
 			end
 			task.wait(0.05)
 		end

@@ -27,6 +27,7 @@ local RarityConfig = require(ReplicatedStorage.Shared.Config.RarityConfig)
 local MutationConfig = require(ReplicatedStorage.Shared.Config.MutationConfig)
 
 local Kit = require(script.Parent.Kit)
+local Effects = require(script.Parent.Effects)
 local CrateCutscene = require(script.Parent.CrateCutscene)
 local Art = require(script.Parent.Art)
 local Sound = require(script.Parent.Parent.Sound)
@@ -41,12 +42,12 @@ local PREVIEW_ALL_UP_TO = 3 -- 3D previews on every card for small pulls, Epic+ 
 
 local overlay: Frame
 local rays: Frame
-local rayFrames: { Frame } = {}
+local rayFrames: { ImageLabel } = {}
 local takeover: Frame
-local takeoverRays: { Frame } = {}
+local takeoverRays: { ImageLabel } = {}
 local takeoverTitle: TextLabel
-local glow: Frame
-local glowGradient: UIGradient
+local glow: ImageLabel -- soft radial glow behind the capsule
+local glowStar: ImageLabel -- slowly turning star glint inside it
 local capsuleIcon: ImageLabel
 local capsuleEmoji: TextLabel
 local cracks: Frame
@@ -97,13 +98,19 @@ end
 
 local function setRays(color: Color3, transparency: number, seconds: number)
 	for _, ray in rayFrames do
-		ray.BackgroundColor3 = color
+		ray.ImageColor3 = color
 		if seconds > 0 then
-			tween(ray, seconds, { BackgroundTransparency = transparency })
+			tween(ray, seconds, { ImageTransparency = transparency })
 		else
-			ray.BackgroundTransparency = transparency
+			ray.ImageTransparency = transparency
 		end
 	end
+end
+
+-- The glow texture's bright blob is ~40% of the image: size the image so
+-- the visible glow is about `visible` px across (the old disc size).
+local function glowSize(visible: number): UDim2
+	return UDim2.fromOffset(visible * 2.2, visible * 2.2)
 end
 
 local function addCrack(color: Color3)
@@ -159,6 +166,7 @@ local function buildFace(result, holder: Frame, withPreview: boolean): Frame
 	end
 
 	local body = Kit.new("Frame", {
+		Name = "Body",
 		Size = UDim2.new(1, -10, 1, -10),
 		Position = UDim2.fromOffset(5, 5),
 		BackgroundColor3 = Color3.new(1, 1, 1),
@@ -172,23 +180,15 @@ local function buildFace(result, holder: Frame, withPreview: boolean): Frame
 		Parent = body,
 	})
 
-	-- Soft glow disc behind the icon / 3D preview.
-	local halo = Kit.new("Frame", {
-		Size = UDim2.fromOffset(130, 130),
-		AnchorPoint = Vector2.new(0.5, 0.5),
+	-- Soft radial glow behind the icon / 3D preview.
+	Effects.vfxImage("glow", {
+		Name = "Halo",
+		Size = UDim2.fromOffset(250, 250),
 		Position = UDim2.new(0.5, 0, 0, 62),
-		BackgroundColor3 = accent,
-		BackgroundTransparency = 0.55,
+		ImageColor3 = accent,
+		ImageTransparency = 0.25,
 		ZIndex = 113,
 		Parent = body,
-	})
-	Kit.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = halo })
-	Kit.new("UIGradient", {
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Parent = halo,
 	})
 
 	local icon = Kit.icon({
@@ -356,6 +356,24 @@ local function buildCard(result, index: number, withPreview: boolean): (Frame, (
 		Kit.pop(face, if rank >= MYTHIC_RANK then 0.4 else 0.7)
 		face.Rotation = if index % 2 == 0 then -6 else 6
 		tween(face, 0.45, { Rotation = 0 }, Enum.EasingStyle.Back)
+		-- Glossy light sweep across the card (repeats on Epic+), and a star
+		-- glint pop from its centre.
+		local body = face:FindFirstChild("Body")
+		if body and body:IsA("GuiObject") then
+			Effects.shineSweep(body, {
+				cornerRadius = UDim.new(0, 16),
+				zIndex = 116,
+				duration = 0.6,
+				strength = if rank >= 4 then 0.7 else 0.5,
+				repeatEvery = if rank >= 4 then 2.2 else nil,
+			})
+		end
+		Effects.sparkleBurst(holder, Vector2.new(92, 120), rarityColor, 4 + rank * 2, {
+			radius = 110 + rank * 8,
+			size = 30 + rank * 3,
+			zIndex = 119,
+			duration = if rank >= MYTHIC_RANK then 0.9 else 0.6,
+		})
 		Sound.play(if rank >= 4 then "reward" else "pop")
 	end
 	return holder, flip
@@ -380,18 +398,18 @@ local function startAnimating()
 	animConnection = signal:Connect(function(dt)
 		clock += dt
 		rays.Rotation = (rays.Rotation + dt * rayState.speed) % 360
-		glowGradient.Rotation = (glowGradient.Rotation - dt * 90) % 360
+		glowStar.Rotation = (glowStar.Rotation - dt * 90) % 360
 		if takeover.Visible then
 			takeover.Rotation = (takeover.Rotation + dt * 35) % 360
 			for i, ray in takeoverRays do
-				ray.BackgroundColor3 = Color3.fromHSV((i / TAKEOVER_RAYS + clock * 0.35) % 1, 0.85, 1)
+				ray.ImageColor3 = Color3.fromHSV((i / TAKEOVER_RAYS + clock * 0.35) % 1, 0.85, 1)
 			end
 			takeoverTitle.TextColor3 = Color3.fromHSV((clock * 0.6) % 1, 0.6, 1)
 		end
 		if rayState.hue then
 			local color = Color3.fromHSV((clock * 0.25) % 1, 0.7, 1)
 			for _, ray in rayFrames do
-				ray.BackgroundColor3 = color
+				ray.ImageColor3 = color
 			end
 		end
 		for _, holder in cardRow:GetChildren() do
@@ -429,9 +447,10 @@ local function playCapsule2D(capsuleId: string, results)
 	capsuleIcon.Image = capsuleArt or ""
 	capsuleEmoji.Visible = capsuleArt == nil
 	capsuleIcon.ImageTransparency = 0
-	glow.BackgroundColor3 = capsuleColor
-	glow.Size = UDim2.fromOffset(220, 220)
-	glow.BackgroundTransparency = 0.5
+	glow.ImageColor3 = capsuleColor
+	glowStar.ImageTransparency = 0.15
+	glow.Size = glowSize(220)
+	glow.ImageTransparency = 0.5
 	glow.Visible = true
 	capsuleIcon.Rotation = 0
 	capsuleIcon.Size = UDim2.fromOffset(180, 180)
@@ -456,8 +475,8 @@ local function playCapsule2D(capsuleId: string, results)
 			Size = UDim2.fromOffset(180 + 50 * progress, 180 + 50 * progress),
 		})
 		tween(glow, 0.07, {
-			Size = UDim2.fromOffset(220 + 120 * progress, 220 + 120 * progress),
-			BackgroundTransparency = 0.5 - 0.25 * progress,
+			Size = glowSize(220 + 120 * progress),
+			ImageTransparency = 0.5 - 0.3 * progress,
 		})
 		setRays(capsuleColor:Lerp(Color3.new(1, 1, 1), 0.3), 1 - 0.65 * progress, 0.07)
 		rayScale.Scale = 0.6 + 0.4 * progress
@@ -480,7 +499,7 @@ local function playCapsule2D(capsuleId: string, results)
 		tween(overlay, 0.25, { BackgroundTransparency = 0.04 })
 		setRays(bestColor, 0.35, 0.3)
 		rayState.speed = 8
-		glow.BackgroundColor3 = bestColor
+		glow.ImageColor3 = bestColor
 		hint.Text = "..."
 		capsuleIcon.Rotation = 0
 		capsuleIcon.Position = UDim2.fromScale(0.5, 0.45)
@@ -490,10 +509,10 @@ local function playCapsule2D(capsuleId: string, results)
 			end
 			addCrack(bestColor)
 			tween(capsuleIcon, 0.12, { Size = UDim2.fromOffset(250, 250) }, Enum.EasingStyle.Back)
-			tween(glow, 0.12, { Size = UDim2.fromOffset(420, 420), BackgroundTransparency = 0.15 })
+			tween(glow, 0.12, { Size = glowSize(420), ImageTransparency = 0.1 })
 			skippableWait(0.14)
 			tween(capsuleIcon, 0.33, { Size = UDim2.fromOffset(225, 225) })
-			tween(glow, 0.33, { Size = UDim2.fromOffset(330, 330), BackgroundTransparency = 0.4 })
+			tween(glow, 0.33, { Size = glowSize(330), ImageTransparency = 0.4 })
 			if beat == 3 then
 				hint.Text = "!!!"
 			end
@@ -501,23 +520,30 @@ local function playCapsule2D(capsuleId: string, results)
 		end
 	end
 
-	-- Burst: flash in the best rarity's color, rays blow out.
+	-- Burst: soft flash in the best rarity's color, rays blow out.
 	phase = "burst"
-	glow.BackgroundColor3 = bestColor
-	tween(glow, 0.25, { Size = UDim2.fromOffset(big and 1400 or 900, big and 1400 or 900), BackgroundTransparency = 1 })
+	glow.ImageColor3 = bestColor
+	tween(glow, 0.3, { Size = glowSize(big and 1100 or 700), ImageTransparency = 1 })
+	tween(glowStar, 0.2, { ImageTransparency = 1 })
 	tween(capsuleIcon, 0.2, {
 		Size = UDim2.fromOffset(big and 420 or 320, big and 420 or 320),
 		Rotation = 0,
 		ImageTransparency = 1,
 	}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-	flash.BackgroundColor3 = if big then Color3.new(1, 1, 1) else bestColor
-	flash.BackgroundTransparency = if big then 0 else 0.15
-	if big then
-		task.delay(0.12, function()
-			flash.BackgroundColor3 = bestColor
-		end)
-	end
-	tween(flash, big and 0.9 or 0.45, { BackgroundTransparency = 1 })
+	Effects.softFlash(flash, bestColor, {
+		peak = if big then 0.05 else 0.25,
+		white = big,
+		duration = if big then 0.75 else 0.45,
+		center = UDim2.fromScale(0.5, 0.45),
+		zIndex = 125,
+	})
+	Effects.sparkleBurst(overlay, overlay.AbsoluteSize / (overlay:FindFirstChildOfClass("UIScale") :: UIScale).Scale * Vector2.new(0.5, 0.45), bestColor, if big then 16 else 9, {
+		radius = if big then 300 else 200,
+		size = if big then 56 else 42,
+		zIndex = 120,
+		duration = 0.8,
+		glow = false,
+	})
 	setRays(bestColor, if big then 0.25 else 0.5, 0.15)
 	tween(rayScale, 0.35, { Scale = if big then 1.8 else 1.25 }, Enum.EasingStyle.Back)
 	rayState.speed = if big then 45 else 25
@@ -581,8 +607,8 @@ local function play(capsuleId: string, results)
 		takeover.Visible = true
 		takeover.Rotation = 0
 		for _, ray in takeoverRays do
-			ray.BackgroundTransparency = 1
-			tween(ray, 0.3, { BackgroundTransparency = 0.3 })
+			ray.ImageTransparency = 1
+			tween(ray, 0.3, { ImageTransparency = 0.25 })
 		end
 		rayState.hue = true
 		takeoverTitle.Visible = true
@@ -590,7 +616,7 @@ local function play(capsuleId: string, results)
 		task.delay(2.5, function()
 			if takeover.Visible then
 				for _, ray in takeoverRays do
-					tween(ray, 0.8, { BackgroundTransparency = 0.7 })
+					tween(ray, 0.8, { ImageTransparency = 0.7 })
 				end
 				tween(takeoverTitle, 0.5, { TextTransparency = 1 })
 			end
@@ -671,31 +697,9 @@ end
 
 ---------------------------------------------------------------- init
 
-local function makeRay(parent: Instance, rotation: number, width: number, length: number, zIndex: number): Frame
-	local ray = Kit.new("Frame", {
-		Size = UDim2.fromOffset(width, length),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Rotation = rotation,
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = zIndex,
-		Parent = parent,
-	})
-	-- Bright in the middle, fading out at both ends: a sunburst spoke.
-	Kit.new("UIGradient", {
-		Rotation = 90,
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.35, 0.55),
-			NumberSequenceKeypoint.new(0.5, 0),
-			NumberSequenceKeypoint.new(0.65, 0.55),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Parent = ray,
-	})
-	return ray
+-- Sunburst spoke: a soft stretched glow (Effects.makeRay), not a hard bar.
+local function makeRay(parent: Instance, rotation: number, width: number, length: number, zIndex: number): ImageLabel
+	return Effects.makeRay(parent, rotation, width, length, zIndex)
 end
 
 function HatchReveal.init(mogUi: ScreenGui)
@@ -733,8 +737,8 @@ function HatchReveal.init(mogUi: ScreenGui)
 		Parent = overlay,
 	})
 	for i = 1, TAKEOVER_RAYS do
-		local ray = makeRay(takeover, i * (180 / TAKEOVER_RAYS), 140, 3200, 110)
-		ray.BackgroundColor3 = Color3.fromHSV(i / TAKEOVER_RAYS, 0.85, 1)
+		local ray = makeRay(takeover, i * (180 / TAKEOVER_RAYS), 260, 3600, 110)
+		ray.ImageColor3 = Color3.fromHSV(i / TAKEOVER_RAYS, 0.85, 1)
 		table.insert(takeoverRays, ray)
 	end
 	takeoverTitle = Kit.label({
@@ -762,29 +766,25 @@ function HatchReveal.init(mogUi: ScreenGui)
 	})
 	Kit.new("UIScale", { Scale = 1, Parent = rays })
 	for i = 1, RAY_COUNT do
-		table.insert(rayFrames, makeRay(rays, i * (180 / RAY_COUNT), 46, 1500, 111))
+		table.insert(rayFrames, makeRay(rays, i * (180 / RAY_COUNT), 90, 1700, 111))
 	end
 
-	glow = Kit.new("Frame", {
-		Size = UDim2.fromOffset(220, 220),
-		AnchorPoint = Vector2.new(0.5, 0.5),
+	-- Soft radial glow behind the capsule, with a turning star glint in it.
+	glow = Effects.vfxImage("glow", {
+		Name = "CapsuleGlow",
+		Size = glowSize(220),
 		Position = UDim2.fromScale(0.5, 0.45),
-		BackgroundTransparency = 0.5,
+		ImageTransparency = 0.5,
 		Visible = false,
 		ZIndex = 112,
 		Parent = overlay,
 	})
-	Kit.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = glow })
-	Kit.stroke(glow, Color3.new(1, 1, 1), 4, 0.4)
-	-- Rotating striped gradient = a swirling energy disc.
-	glowGradient = Kit.new("UIGradient", {
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
-			ColorSequenceKeypoint.new(0.25, Color3.fromRGB(200, 200, 200)),
-			ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
-			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(200, 200, 200)),
-			ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
-		}),
+	glowStar = Effects.vfxImage("sparkle", {
+		Name = "Glint",
+		Size = UDim2.fromScale(0.55, 0.55),
+		Position = UDim2.fromScale(0.5, 0.5),
+		ImageTransparency = 0.15,
+		ZIndex = 112,
 		Parent = glow,
 	})
 
@@ -875,10 +875,10 @@ function HatchReveal.init(mogUi: ScreenGui)
 	})
 	Kit.textStroke(hint, 3)
 
+	-- Layer for the soft burst flashes (Effects.softFlash); never solid.
 	flash = Kit.new("Frame", {
 		Name = "Flash",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(1, 1, 1),
 		BackgroundTransparency = 1,
 		ZIndex = 125,
 		Parent = overlay,

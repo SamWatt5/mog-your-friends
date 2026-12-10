@@ -15,6 +15,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local SpinConfig = require(ReplicatedStorage.Shared.Config.SpinConfig)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Effects = require(script.Parent.Effects)
 local Sound = require(script.Parent.Parent.Sound)
@@ -123,13 +124,14 @@ local function buildWheel(parent: Instance): (Frame, { Frame })
 			ZIndex = 25,
 			Parent = wheel,
 		})
-		Kit.label({
+		local segmentIcon = Kit.label({
 			Size = UDim2.new(1, 0, 0, 34),
 			Text = segment.icon,
 			TextSize = if segment.mega then 32 else 26,
 			ZIndex = 25,
 			Parent = tag,
 		})
+		Art.setEmoji(segmentIcon, segment.icon)
 		local text = Kit.label({
 			Size = UDim2.new(1, 10, 0, 18),
 			AnchorPoint = Vector2.new(0.5, 0),
@@ -187,6 +189,12 @@ local function buildWheel(parent: Instance): (Frame, { Frame })
 	})
 	local hubLabel = Kit.label({ Size = UDim2.fromScale(1, 1), Text = "🗿", TextSize = 30, ZIndex = 29, Parent = hub })
 	hubLabel.Name = "HubLabel"
+	local hubArt = Art.setEmoji(hubLabel, "🗿")
+	if hubArt then -- keep the sticker inside the round hub
+		hubArt.Size = UDim2.fromScale(0.78, 0.78)
+		hubArt.AnchorPoint = Vector2.new(0.5, 0.5)
+		hubArt.Position = UDim2.fromScale(0.5, 0.5)
+	end
 
 	-- Pointer: a gold diamond poking into the top of the wheel.
 	local pointer = Kit.new("Frame", {

@@ -4,6 +4,7 @@
 --   * ProximityPrompts with TeleportZone ask the server to teleport
 --     (World/ZoneService validates pad distance + unlock)
 --   * parts tagged "Floating" bob and spin locally
+--   * every prompt reacts: pop/teleport whoosh + a local neon ring pulse
 --   * requires ZoneClient (gates, zone looks) and WorldBoards (leaderboards)
 
 local CollectionService = game:GetService("CollectionService")
@@ -13,10 +14,68 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 
+local TweenService = game:GetService("TweenService")
+
 local TaskBar = require(script.Parent.Parent.UI.TaskBar)
 local Panels = require(script.Parent.Parent.UI.Panels)
+local Sound = require(script.Parent.Parent.Sound)
+
+-- Local-only "you did it" ring: a flat neon disc that expands and fades
+-- under the station whose prompt fired. Never replicates.
+local pulseFolder = Instance.new("Folder")
+pulseFolder.Name = "PromptPulses"
+pulseFolder.Parent = workspace
+
+local PULSE_INFO = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local function promptPosition(prompt: ProximityPrompt): Vector3?
+	local parent = prompt.Parent
+	if parent and parent:IsA("Attachment") then
+		return parent.WorldPosition
+	elseif parent and parent:IsA("BasePart") then
+		return parent.Position
+	elseif parent and parent:IsA("Model") then
+		return parent:GetPivot().Position
+	end
+	return nil
+end
+
+local function pulse(prompt: ProximityPrompt, color: Color3?)
+	local at = promptPosition(prompt)
+	if not at then
+		return
+	end
+	local disc = Instance.new("Part")
+	disc.Name = "Pulse"
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Anchored = true
+	disc.CanCollide = false
+	disc.CanQuery = false
+	disc.CanTouch = false
+	disc.CastShadow = false
+	disc.Material = Enum.Material.Neon
+	disc.Color = color or Color3.fromRGB(255, 220, 90)
+	disc.Transparency = 0.35
+	disc.Size = Vector3.new(0.15, 2, 2)
+	-- Cylinder axis is X: lay it flat.
+	disc.CFrame = CFrame.new(at) * CFrame.Angles(0, 0, math.rad(90))
+	disc.Parent = pulseFolder
+	TweenService:Create(disc, PULSE_INFO, { Size = Vector3.new(0.15, 9, 9), Transparency = 1 }):Play()
+	task.delay(PULSE_INFO.Time + 0.05, function()
+		disc:Destroy()
+	end)
+end
+
+-- Holding a prompt gives a soft press tick; firing one pops.
+ProximityPromptService.PromptButtonHoldBegan:Connect(function()
+	Sound.play("press")
+end)
 
 ProximityPromptService.PromptTriggered:Connect(function(prompt)
+	local zoneTarget = prompt:GetAttribute("TeleportZone")
+	Sound.play(if type(zoneTarget) == "string" then "teleport" else "pop")
+	pulse(prompt, if type(zoneTarget) == "string" then Color3.fromRGB(120, 200, 255) else nil)
+
 	local taskId = prompt:GetAttribute("TaskId")
 	if taskId then
 		TaskBar.trigger(taskId)

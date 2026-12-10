@@ -13,6 +13,7 @@ local BoostConfig = require(ReplicatedStorage.Shared.Config.BoostConfig)
 
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 
 local buyBoostRemote = Net.get("BuyBoost")
@@ -66,7 +67,14 @@ function ShopPanel.init(_screenGui: ScreenGui)
 	local boostStatus: { [string]: TextLabel } = {}
 	for i, boost in boosts do
 		local row = Kit.new("Frame", { Size = UDim2.new(1, -8, 0, 70), LayoutOrder = 1 + i, Parent = scroll }, UITheme.Tags.Card)
-		Kit.label({ Size = UDim2.fromOffset(52, 70), Text = BOOST_ICONS[boost.id] or "⚡", TextSize = 32, Parent = row })
+		local boostIcon = BOOST_ICONS[boost.id] or "⚡"
+		Kit.icon({
+			Size = UDim2.fromOffset(46, 46),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(28, 35),
+			TextSize = 32,
+			Parent = row,
+		}, Art.emoji(boostIcon), boostIcon)
 		Kit.label({
 			Size = UDim2.new(1, -290, 0, 36),
 			Position = UDim2.fromOffset(56, 4),

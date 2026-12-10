@@ -7,7 +7,8 @@
 -- plain Instance.new elsewhere, since this listens on CollectionService.
 -- Set the "Skin" attribute to a specific kit piece ("statPlate", "toast",
 -- "card", ...) or to "none" to opt out. Missing art = the old flat look.
--- Buttons with those tags also get hover/press scale juice.
+-- Buttons with those tags (and every Kit.button) also get the reaction
+-- layer: hover/press/release shape + sound + ring (see Kit.juice).
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -60,9 +61,12 @@ end
 
 function Kit.button(props: { [string]: any }, tag: string?, onClick: (() -> ())?): TextButton
 	local button = Kit.new("TextButton", props, tag or UITheme.Tags.PrimaryButton)
+	Kit.juice(button) -- hover/press/pop + click sound (opt out with attributes, see Kit.juice)
 	if onClick then
 		button.Activated:Connect(function()
-			Sound.play("click")
+			if button:GetAttribute("Disabled") then
+				return -- Kit.juice plays the deny reaction
+			end
 			onClick()
 		end)
 	end
@@ -129,23 +133,297 @@ function Kit.clear(container: Instance)
 	end
 end
 
+--------------------------------------------------------------------------
+-- Reactions: every action gets a sound, a pop and a shape change
+--------------------------------------------------------------------------
+-- Scale composes with UI/Layout: Layout (and Panels/Effects) own a gui's
+-- BaseScale attribute and write its UIScale directly. Reactions animate a
+-- separate multiplier channel and always write UIScale = BaseScale * mult,
+-- re-applying whenever BaseScale changes, so a Layout re-scale mid-tween
+-- is picked up instead of overwritten (and vice versa).
+--
+-- Per-button attributes (read at event time, so set them any time):
+--   NoJuice       no hover/press/release shape reaction (button animates itself)
+--   NoClickSound  no click on Activated (caller plays its own sound)
+--   NoRipple      no ring / colour flash
+--   NoTilt        no rotation (implied by ClipsDescendants: rotated
+--                 objects stop clipping their children)
+--   Disabled      a press shakes + error sound; Kit.button skips onClick
+
+local Debris = game:GetService("Debris")
+local UserInputService = game:GetService("UserInputService")
+
 local function getScale(gui: GuiObject): UIScale
 	return gui:FindFirstChildOfClass("UIScale") or Kit.new("UIScale", { Parent = gui })
 end
 
--- Quick scale "pop" for juicy feedback on anything.
-function Kit.pop(gui: GuiObject, from: number?)
-	local scale = getScale(gui)
-	local base = gui:GetAttribute("BaseScale") or 1
-	scale.Scale = (from or 0.85) * base
-	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = base }):Play()
+-- Product of every UIScale on the way up, so slice borders (which UIScale
+-- also scales) are sized in the element's own unscaled pixels.
+local function cumulativeScale(gui: Instance): number
+	local total = 1
+	local node: Instance? = gui
+	while node and not node:IsA("LayerCollector") do
+		local scale = node:FindFirstChildOfClass("UIScale")
+		if scale and scale.Scale > 0 then
+			total *= scale.Scale
+		end
+		node = node.Parent
+	end
+	return total
 end
 
--- Hover grows a little, press squashes, release bounces back. Uses the same
--- UIScale as Kit.pop (and respects a BaseScale attribute). Safe to call twice.
+local function hasLayout(gui: Instance): boolean
+	return gui:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
+end
+
+type Channel = { value: NumberValue, tween: Tween?, apply: () -> () }
+local channels: { [GuiObject]: Channel } = setmetatable({}, { __mode = "k" }) :: any
+
+local function channelFor(gui: GuiObject): Channel
+	local existing = channels[gui]
+	if existing then
+		return existing
+	end
+	local value = Instance.new("NumberValue")
+	value.Value = 1
+	local function apply()
+		getScale(gui).Scale = (gui:GetAttribute("BaseScale") or 1) * value.Value
+	end
+	local channel: Channel = { value = value, tween = nil, apply = apply }
+	channels[gui] = channel
+	value.Changed:Connect(apply)
+	gui:GetAttributeChangedSignal("BaseScale"):Connect(apply)
+	gui.Destroying:Connect(function()
+		channels[gui] = nil
+		value:Destroy()
+	end)
+	return channel
+end
+
+local function scaleTo(gui: GuiObject, target: number, info: TweenInfo)
+	local channel = channelFor(gui)
+	if channel.tween then
+		channel.tween:Cancel()
+	end
+	local tween = TweenService:Create(channel.value, info, { Value = target })
+	channel.tween = tween
+	tween:Play()
+end
+
+local function scaleSet(gui: GuiObject, value: number)
+	local channel = channelFor(gui)
+	if channel.tween then
+		channel.tween:Cancel()
+		channel.tween = nil
+	end
+	channel.value.Value = value
+	channel.apply()
+end
+
+-- Rotation reactions are relative to the rotation the gui had the first
+-- time it reacted.
+local restRotation: { [GuiObject]: number } = setmetatable({}, { __mode = "k" }) :: any
+local rotationTweens: { [GuiObject]: Tween } = setmetatable({}, { __mode = "k" }) :: any
+
+local function canTilt(gui: GuiObject): boolean
+	return not gui.ClipsDescendants and not gui:GetAttribute("NoTilt")
+end
+
+local function rotate(gui: GuiObject, degrees: number, info: TweenInfo): Tween
+	local rest = restRotation[gui]
+	if rest == nil then
+		rest = gui.Rotation
+		restRotation[gui] = rest
+	end
+	local old = rotationTweens[gui]
+	if old then
+		old:Cancel()
+	end
+	local tween = TweenService:Create(gui, info, { Rotation = (rest :: number) + degrees })
+	rotationTweens[gui] = tween
+	tween:Play()
+	return tween
+end
+
+local function tiltTo(gui: GuiObject, degrees: number, info: TweenInfo)
+	if canTilt(gui) then
+		rotate(gui, degrees, info)
+	end
+end
+
+-- Overlays (ring, flash) are children of the gui, so they ride along with
+-- its scale/tilt. Not on guis with a layout (they'd become layout cells).
+local function overlayHost(gui: GuiObject): GuiObject?
+	if gui:GetAttribute("NoRipple") or hasLayout(gui) or gui.AbsoluteSize.X <= 0 then
+		return nil
+	end
+	return gui
+end
+
+local function paddingOf(gui: GuiObject): (number, number, number, number)
+	local padding = gui:FindFirstChildOfClass("UIPadding")
+	if not padding then
+		return 0, 0, 0, 0
+	end
+	return padding.PaddingLeft.Offset, padding.PaddingTop.Offset, padding.PaddingRight.Offset, padding.PaddingBottom.Offset
+end
+
+local FLASH_INFO = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local RING_INFO = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+-- Quick colour flash over a gui (white by default).
+function Kit.flash(gui: GuiObject, color: Color3?, from: number?)
+	local host = overlayHost(gui)
+	if not host then
+		return
+	end
+	local l, t, r, b = paddingOf(host)
+	local flash = Instance.new("Frame")
+	flash.Name = "ReactFlash"
+	flash.BorderSizePixel = 0
+	flash.BackgroundColor3 = color or Color3.new(1, 1, 1)
+	flash.BackgroundTransparency = from or 0.7
+	flash.Position = UDim2.fromOffset(-l, -t)
+	flash.Size = UDim2.new(1, l + r, 1, t + b)
+	flash.ZIndex = host.ZIndex + 4 -- ScreenGuis here use Global ZIndex: stay just above the host's content
+	flash.Active = false
+	local corner = Instance.new("UICorner")
+	local hostCorner = host:FindFirstChildOfClass("UICorner")
+	corner.CornerRadius = if hostCorner then hostCorner.CornerRadius else UDim.new(0, 12)
+	corner.Parent = flash
+	flash.Parent = host
+	TweenService:Create(flash, FLASH_INFO, { BackgroundTransparency = 1 }):Play()
+	Debris:AddItem(flash, FLASH_INFO.Time + 0.05)
+end
+
+-- Expanding ring from a screen point (the press point) or the centre.
+function Kit.ripple(gui: GuiObject, point: Vector2?, color: Color3?)
+	local host = overlayHost(gui)
+	if not host then
+		return
+	end
+	local scale = cumulativeScale(host)
+	local size = host.AbsoluteSize / scale
+	local at = size / 2
+	if point then
+		local rel = (point - host.AbsolutePosition) / scale
+		-- Outside the box (e.g. inset mismatch): fall back to the centre.
+		if rel.X >= -4 and rel.Y >= -4 and rel.X <= size.X + 4 and rel.Y <= size.Y + 4 then
+			at = rel
+		end
+	end
+	local l, t = paddingOf(host)
+	local d = math.min(size.X, size.Y)
+	local ring = Instance.new("Frame")
+	ring.Name = "ReactRing"
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.Position = UDim2.fromOffset(at.X - l, at.Y - t)
+	ring.Size = UDim2.fromOffset(d * 0.3, d * 0.3)
+	ring.BackgroundColor3 = color or Color3.new(1, 1, 1)
+	ring.BackgroundTransparency = 0.6
+	ring.BorderSizePixel = 0
+	ring.ZIndex = host.ZIndex + 5
+	ring.Active = false
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = ring
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = color or Color3.new(1, 1, 1)
+	stroke.Thickness = 3
+	stroke.Transparency = 0.1
+	stroke.Parent = ring
+	ring.Parent = host
+	TweenService:Create(ring, RING_INFO, { Size = UDim2.fromOffset(d * 1.6, d * 1.6), BackgroundTransparency = 1 }):Play()
+	TweenService:Create(stroke, RING_INFO, { Transparency = 1 }):Play()
+	Debris:AddItem(ring, RING_INFO.Time + 0.05)
+end
+
+local POP_INFO = TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+-- Quick scale "pop" for juicy feedback on anything: jumps to `from` (x the
+-- gui's BaseScale) and springs back with overshoot.
+function Kit.pop(gui: GuiObject, from: number?, duration: number?)
+	scaleSet(gui, from or 0.85)
+	scaleTo(gui, 1, if duration then TweenInfo.new(duration, Enum.EasingStyle.Back, Enum.EasingDirection.Out) else POP_INFO)
+end
+
+-- Shrinks a gui away (used by panel close); calls done when finished.
+-- Leaves the multiplier at `to`: the next Kit.pop resets it.
+function Kit.shrink(gui: GuiObject, to: number?, duration: number?, done: (() -> ())?)
+	scaleTo(gui, to or 0.8, TweenInfo.new(duration or 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In))
+	if done then
+		task.delay(duration or 0.12, done)
+	end
+end
+
+-- Snaps the reaction multiplier back to 1 (no animation).
+function Kit.resetScale(gui: GuiObject)
+	scaleSet(gui, 1)
+end
+
+local DENY_STEPS = { -7, 6, -4, 2, 0 }
+local DENY_STEP = TweenInfo.new(0.045, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+
+-- "Nope": head-shake wiggle, red flash, squash and the error sound.
+function Kit.deny(gui: GuiObject)
+	Sound.play("error")
+	Kit.flash(gui, UITheme.Colors.Danger or Color3.fromRGB(255, 70, 70), 0.5)
+	local parent = gui.Parent
+	if not (parent and parent:FindFirstChildOfClass("UIListLayout")) then
+		scaleSet(gui, 0.93)
+		scaleTo(gui, 1, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
+	end
+	task.spawn(function()
+		for _, degrees in DENY_STEPS do
+			local tween = rotate(gui, degrees, DENY_STEP)
+			tween.Completed:Wait()
+			if tween.PlaybackState ~= Enum.PlaybackState.Completed then
+				break -- a hover/press took over
+			end
+		end
+	end)
+end
+
+-- Hover grows + tilts, press squashes (+ counter-tilt) with a soft tick,
+-- release/activate springs back with overshoot, a click, a ring at the
+-- press point and a flash. Gamepad selection counts as hover. Safe to call
+-- twice; every tagged button (PrimaryButton etc.) and every Kit.button
+-- gets it.
 local HOVER_INFO = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local PRESS_INFO = TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local RELEASE_INFO = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local PRESS_INFO = TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local RELEASE_INFO = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local HOVER_TILT = -2
+local PRESS_TILT = 1.5
+local PRESS_SCALE = 0.9
+
+local PRESS_INPUTS = {
+	[Enum.UserInputType.MouseButton1] = true,
+	[Enum.UserInputType.Touch] = true,
+}
+local PRESS_KEYS = {
+	[Enum.KeyCode.ButtonA] = true,
+	[Enum.KeyCode.Return] = true,
+}
+
+local function touchPreferred(): boolean
+	local ok, result = pcall(function()
+		return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	end)
+	return ok and result == true
+end
+
+-- A UIListLayout sizes cells from each child's *scaled* size, so scaling a
+-- list child pushes its siblings around. Those buttons react with tilt,
+-- dim/flash, ring and sound instead (UIGridLayout cells are fixed: fine).
+local function inFlowLayout(button: GuiObject): boolean
+	local parent = button.Parent
+	return parent ~= nil and parent:FindFirstChildOfClass("UIListLayout") ~= nil
+end
+
+local function isPress(input: InputObject): boolean
+	return PRESS_INPUTS[input.UserInputType] == true or PRESS_KEYS[input.KeyCode] == true
+end
 
 function Kit.juice(button: GuiButton, hoverScale: number?)
 	if button:GetAttribute("Juiced") then
@@ -154,24 +432,113 @@ function Kit.juice(button: GuiButton, hoverScale: number?)
 	button:SetAttribute("Juiced", true)
 	local hover = hoverScale or 1.06
 	local hovering = false
-	local function to(target: number, info: TweenInfo)
-		local scale = getScale(button)
-		local base = button:GetAttribute("BaseScale") or 1
-		TweenService:Create(scale, info, { Scale = base * target }):Play()
+	local pressing = false
+	local sawPress = false
+	local pressPoint: Vector2? = nil
+
+	local function off(): boolean
+		return button:GetAttribute("NoJuice") == true
 	end
-	button.MouseEnter:Connect(function()
+	local function rest(): (number, number)
+		if hovering then
+			return hover, HOVER_TILT
+		end
+		return 1, 0
+	end
+
+	local function enter()
+		if hovering or off() then
+			return
+		end
 		hovering = true
-		to(hover, HOVER_INFO)
-	end)
-	button.MouseLeave:Connect(function()
+		if pressing then
+			return
+		end
+		if not inFlowLayout(button) then
+			scaleTo(button, hover, HOVER_INFO)
+		end
+		tiltTo(button, HOVER_TILT, HOVER_INFO)
+		Sound.play("hover")
+	end
+	local function leave()
+		if not hovering and not pressing then
+			return
+		end
 		hovering = false
-		to(1, HOVER_INFO)
+		pressing = false
+		if off() then
+			return
+		end
+		if not inFlowLayout(button) then
+			scaleTo(button, 1, HOVER_INFO)
+		end
+		tiltTo(button, 0, HOVER_INFO)
+	end
+
+	button.MouseEnter:Connect(function()
+		-- Taps fire MouseEnter without a matching MouseLeave: no sticky hover on touch.
+		if not touchPreferred() then
+			enter()
+		end
 	end)
-	button.MouseButton1Down:Connect(function()
-		to(0.9, PRESS_INFO)
+	button.MouseLeave:Connect(leave)
+	button.SelectionGained:Connect(enter)
+	button.SelectionLost:Connect(leave)
+
+	button.InputBegan:Connect(function(input)
+		if not isPress(input) or off() then
+			return
+		end
+		pressing = true
+		sawPress = true
+		pressPoint = if PRESS_INPUTS[input.UserInputType] then Vector2.new(input.Position.X, input.Position.Y) else nil
+		if inFlowLayout(button) then
+			Kit.flash(button, Color3.new(0, 0, 0), 0.75) -- dim instead of squash
+		else
+			scaleTo(button, PRESS_SCALE, PRESS_INFO)
+		end
+		tiltTo(button, PRESS_TILT, PRESS_INFO)
+		Sound.play("press")
 	end)
-	button.MouseButton1Up:Connect(function()
-		to(hovering and hover or 1, RELEASE_INFO)
+	button.InputEnded:Connect(function(input)
+		if not pressing or not isPress(input) then
+			return
+		end
+		pressing = false
+		if off() then
+			return
+		end
+		local scale, tilt = rest()
+		if not inFlowLayout(button) then
+			scaleTo(button, scale, RELEASE_INFO)
+		end
+		tiltTo(button, tilt, RELEASE_INFO)
+	end)
+
+	button.Activated:Connect(function()
+		if button:GetAttribute("Disabled") then
+			sawPress, pressPoint = false, nil
+			Kit.deny(button)
+			return
+		end
+		if not button:GetAttribute("NoClickSound") then
+			Sound.play("click")
+		end
+		if off() then
+			return
+		end
+		pressing = false
+		local scale, tilt = rest()
+		if not inFlowLayout(button) then
+			if not sawPress then
+				scaleSet(button, PRESS_SCALE) -- gamepad/keyboard activate: no press seen
+			end
+			scaleTo(button, scale, RELEASE_INFO)
+		end
+		tiltTo(button, tilt, RELEASE_INFO)
+		Kit.ripple(button, pressPoint)
+		Kit.flash(button)
+		sawPress, pressPoint = false, nil
 	end)
 end
 
@@ -243,21 +610,6 @@ local function resolveVariant(gui: GuiObject): string?
 	return nil
 end
 
--- Product of every UIScale on the way up, so slice borders (which UIScale
--- also scales) are sized in the element's own unscaled pixels.
-local function cumulativeScale(gui: Instance): number
-	local total = 1
-	local node: Instance? = gui
-	while node and not node:IsA("LayerCollector") do
-		local scale = node:FindFirstChildOfClass("UIScale")
-		if scale and scale.Scale > 0 then
-			total *= scale.Scale
-		end
-		node = node.Parent
-	end
-	return total
-end
-
 local function sliceScaleFor(gui: GuiObject, skin: Art.UISkin): number
 	local slice = skin.slice
 	if not slice then
@@ -279,9 +631,6 @@ local function sliceScaleFor(gui: GuiObject, skin: Art.UISkin): number
 	return math.max(0.02, math.min(scale, maxX, maxY))
 end
 
-local function hasLayout(gui: Instance): boolean
-	return gui:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
-end
 
 -- Child mode: cover the whole box, ignoring the host's UIPadding.
 -- Backdrop mode: copy the host's placement onto the sibling image.
@@ -752,10 +1101,21 @@ end
 -- the initial selection.
 function Kit.tabs(parent: Instance, names: { string }, size: Vector2, onSelect: (number) -> ()): (number) -> ()
 	local buttons = {}
-	local function select(index: number)
+	local current = 0
+	local function select(index: number, clicked: boolean?)
 		for i, button in buttons do
 			Kit.setVariant(button, if i == index then UITheme.Tags.TabButton else UITheme.Tags.ToggleButton)
 		end
+		local button = buttons[index]
+		if clicked and index ~= current and button then
+			Sound.play("tab")
+			if inFlowLayout(button) then
+				Kit.ripple(button) -- tab rows are lists: no scale, it would shove the row
+			else
+				Kit.pop(button, 0.85, 0.22)
+			end
+		end
+		current = index
 		onSelect(index)
 	end
 	for index, name in names do
@@ -766,8 +1126,9 @@ function Kit.tabs(parent: Instance, names: { string }, size: Vector2, onSelect: 
 			LayoutOrder = index,
 			Parent = parent,
 		}, UITheme.Tags.ToggleButton, function()
-			select(index)
+			select(index, true)
 		end)
+		buttons[index]:SetAttribute("NoClickSound", true) -- the tab swipe plays instead
 	end
 	select(1)
 	return select

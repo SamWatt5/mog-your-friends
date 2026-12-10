@@ -385,6 +385,7 @@ local function onZoneChanged(zone: ZoneConfig.ZoneDef, announce: boolean)
 	currentZone = zone.id
 	applyLook(zone)
 	if announce then
+		Sound.play("zone") -- whoosh; the banner itself slides in with overshoot (Effects.announce)
 		Effects.announce(
 			if zone.zoneMultiplier > 1
 				then ("%s %s · stations pay x%s"):format(zone.icon, string.upper(zone.name), tostring(zone.zoneMultiplier))
@@ -414,9 +415,40 @@ task.spawn(function()
 	end
 end)
 
+-- Teleport arrival: pop + a neon ring at the player's feet (local only).
+local ARRIVE_INFO = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local function arrivalRing(color: Color3)
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not (root and root:IsA("BasePart")) then
+		return
+	end
+	local ring = Instance.new("Part")
+	ring.Name = "ArrivalRing"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.CastShadow = false
+	ring.Material = Enum.Material.Neon
+	ring.Color = color
+	ring.Transparency = 0.3
+	ring.Size = Vector3.new(0.15, 3, 3)
+	ring.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.8, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = workspace
+	TweenService:Create(ring, ARRIVE_INFO, { Size = Vector3.new(0.15, 14, 14), Transparency = 1 }):Play()
+	task.delay(ARRIVE_INFO.Time + 0.05, function()
+		ring:Destroy()
+	end)
+end
+
 zoneTeleportedRemote.OnClientEvent:Connect(function(zoneId)
-	if ZoneConfig.get(zoneId) then
-		Sound.play("pop")
+	local zone = ZoneConfig.get(zoneId)
+	if zone then
+		Sound.play("pop") -- the pad prompt already whooshed; zone entry whooshes too
+		arrivalRing(zone.accent or Color3.fromRGB(120, 200, 255))
 	end
 end)
 

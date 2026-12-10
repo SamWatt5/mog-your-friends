@@ -302,14 +302,13 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 					Parent = tile,
 				})
 				if (equippedCounts[id] or 0) > 0 then
-					Kit.label({
-						Size = UDim2.fromOffset(22, 18),
-						Position = UDim2.fromOffset(4, 4),
-						Text = "✔",
+					Kit.icon({
+						Size = UDim2.fromOffset(22, 22),
+						Position = UDim2.fromOffset(4, 3),
 						TextSize = 14,
 						TextColor3 = UITheme.Colors.Success,
 						Parent = tile,
-					})
+					}, Art.emoji("✅"), "✔")
 				end
 			end
 		end

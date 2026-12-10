@@ -51,7 +51,8 @@ function Menu.init(screenGui: ScreenGui, entries)
 		if not Kit.skin(button, "sideButton") then
 			Kit.stroke(button, entry.color, 2.5, 0.1)
 		end
-		local art = Art.get("menu", entry.panel)
+		-- Uploaded menu art first, else the emoji's sticker, else the emoji.
+		local art = Art.get("menu", entry.panel) or Art.emoji(entry.icon)
 		local icon = Kit.icon({
 			Size = UDim2.fromOffset(58, 58),
 			AnchorPoint = Vector2.new(0.5, 0),

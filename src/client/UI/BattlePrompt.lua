@@ -1,5 +1,5 @@
--- Visual layer on top of StareDownController's remote wiring: a full-screen
--- flash + "CLICK NOW" on BattleGo, and a winner/loser banner on
+-- Visual layer on top of StareDownController's remote wiring: a soft
+-- full-screen flash (radial pop, glowing screen edges, sunburst) + "CLICK NOW" on BattleGo, and a winner/loser banner on
 -- BattleResult. Doesn't touch the BattleReact firing -- that still happens
 -- in StareDownController so this can't interfere with the actual timing.
 
@@ -12,6 +12,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Sound = require(script.Parent.Parent.Sound)
+local Effects = require(script.Parent.Effects)
 local TaskAnimator = require(script.Parent.Parent.Animations.TaskAnimator)
 
 local battleGoRemote = Net.get("BattleGo")
@@ -22,14 +23,58 @@ local BattlePrompt = {}
 local RESULT_BANNER_SECONDS = 4
 
 function BattlePrompt.init(screenGui: ScreenGui)
+	-- Container for the GO signal: no solid rectangle, just soft light.
 	local flash = Instance.new("Frame")
 	flash.Name = "BattleFlash"
 	flash.Size = UDim2.new(1, 0, 1, 0)
-	flash.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	flash.BackgroundTransparency = 0.3
+	flash.BackgroundColor3 = Color3.new(0, 0, 0)
+	flash.BackgroundTransparency = 0.75 -- light dim so the signal pops
 	flash.Visible = false
 	flash.ZIndex = 100
 	flash.Parent = screenGui
+
+	-- Glowing screen edges (soft gradients fading toward the centre).
+	local edgeSpecs = {
+		{ UDim2.new(1, 0, 0.2, 0), UDim2.fromScale(0, 0), 90 },
+		{ UDim2.new(1, 0, 0.2, 0), UDim2.fromScale(0, 0.8), -90 },
+		{ UDim2.new(0.14, 0, 1, 0), UDim2.fromScale(0, 0), 0 },
+		{ UDim2.new(0.14, 0, 1, 0), UDim2.fromScale(0.86, 0), 180 },
+	}
+	for i, spec in edgeSpecs do
+		local edge = Instance.new("Frame")
+		edge.Name = "Edge" .. i
+		edge.Size = spec[1]
+		edge.Position = spec[2]
+		edge.BackgroundColor3 = UITheme.Colors.Magenta
+		edge.BackgroundTransparency = 0.3
+		edge.BorderSizePixel = 0
+		edge.ZIndex = 100
+		local gradient = Instance.new("UIGradient")
+		gradient.Rotation = spec[3]
+		gradient.Transparency = NumberSequence.new(0, 1)
+		gradient.Parent = edge
+		edge.Parent = flash
+	end
+	-- Soft glow + turning sunburst behind the words.
+	local goCenter = UDim2.new(0.5, 0, 0.4, 50)
+	Effects.sunburst(flash, goCenter, {
+		count = 6,
+		width = 120,
+		length = 1400,
+		zIndex = 100,
+		color = Color3.fromRGB(255, 200, 245),
+		transparency = 0.45,
+		spin = 45,
+	})
+	Effects.vfxImage("glow", {
+		Name = "GoGlow",
+		Size = UDim2.fromOffset(1100, 520),
+		Position = goCenter,
+		ImageColor3 = UITheme.Colors.Magenta,
+		ImageTransparency = 0.4,
+		ZIndex = 100,
+		Parent = flash,
+	})
 
 	local goLabel = Instance.new("TextLabel")
 	goLabel.Name = "GoLabel"
@@ -79,6 +124,8 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	battleGoRemote.OnClientEvent:Connect(function()
 		awaitingInput = true
 		flash.Visible = true
+		-- Short soft pop of light (white -> magenta), not a solid white screen.
+		Effects.softFlash(flash, UITheme.Colors.Magenta, { peak = 0.1, white = true, duration = 0.35, center = goCenter, zIndex = 100 })
 		goScale.Scale = 0.4
 		TweenService:Create(goScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 		inputConnection = UserInputService.InputBegan:Connect(hideFlash)

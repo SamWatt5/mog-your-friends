@@ -1,6 +1,6 @@
 -- Right-side column of big square buttons (simulator style), mirroring the
 -- left Menu: Spin / Gifts / Codes / Passes. Same art (sideButton tile, menu
--- icons from ImageAssets.menu when uploaded, emoji otherwise) and the same
+-- icons from ImageAssets.menu, else the emoji sticker, else the emoji) and the same
 -- bouncing "!" badge when something is claimable.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -90,7 +90,8 @@ function SideMenu.init(screenGui: ScreenGui)
 		if not Kit.skin(button, "sideButton") then
 			Kit.stroke(button, entry.color, 2.5, 0.1)
 		end
-		local art = Art.get("menu", entry.panel)
+		-- Uploaded menu art first, else the emoji's sticker, else the emoji.
+		local art = Art.get("menu", entry.panel) or Art.emoji(entry.icon)
 		local icon = Kit.icon({
 			Size = UDim2.fromOffset(58, 58),
 			AnchorPoint = Vector2.new(0.5, 0),
@@ -119,9 +120,11 @@ function SideMenu.init(screenGui: ScreenGui)
 		Kit.new("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = caption })
 		Kit.textStroke(caption, 2.5)
 		badges[entry.panel] = Kit.badge(button)
-		-- The wheel icon idles with a slow spin to draw the eye.
+		-- The wheel icon idles with a slow rock to draw the eye (a full spin
+		-- would turn the ferris wheel sticker upside down).
 		if entry.panel == SpinPanel.NAME then
-			TweenService:Create(icon, TweenInfo.new(6, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 }):Play()
+			icon.Rotation = -10
+			TweenService:Create(icon, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Rotation = 10 }):Play()
 		end
 	end
 

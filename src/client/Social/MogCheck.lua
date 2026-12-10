@@ -209,6 +209,7 @@ local function showInvite(fromUserId: number, seconds: number)
 			return
 		end
 		respondRemote:FireServer(fromUserId, accepted)
+		Sound.play(if accepted then "pop" else "goodbye") -- on top of Kit.button's press reaction
 		closeInvite()
 	end
 

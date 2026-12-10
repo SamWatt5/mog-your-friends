@@ -12,7 +12,9 @@
 --   the face to point at the camera. Everything is Anchored, non-colliding
 --   and non-queryable. `info.glow` lists the Neon trim parts the cutscene
 --   recolours while charging; `info.light`/`info.sparkle` live on an
---   invisible core part at the crate's centre.
+--   invisible core part at the crate's centre, as does `info.leak`: a soft
+--   textured Beam of light spilling up out of the lid (hidden at rest; the
+--   cutscene fades it in as the crate charges).
 
 local CrateModels = {}
 
@@ -24,9 +26,11 @@ export type CrateInfo = {
 	core: BasePart, -- invisible, at the centre; holds the light + sparkles
 	light: PointLight,
 	sparkle: ParticleEmitter,
+	leak: Beam,
 }
 
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
+local SOFT_GLOW = "rbxasset://textures/particles/explosion01_implosion_main.dds"
 
 local Builder = {}
 Builder.__index = Builder
@@ -168,6 +172,36 @@ function Builder:finish(height: number, width: number): (Model, CrateInfo)
 	-- The box shape emits from the core part's surface: size it to the crate.
 	core.Size = Vector3.new(width * 0.9, height * 0.9, width * 0.8)
 
+	-- Light leaking up out of the lid: a camera-facing beam with a soft
+	-- radial texture, centred on the lid so the brightest part sits at the
+	-- seam (the lower half is hidden inside the crate by the depth test).
+	local lid = height * 0.5
+	local a0 = Instance.new("Attachment")
+	a0.Name = "LeakBottom"
+	a0.Position = Vector3.new(0, lid - 5, 0)
+	a0.Parent = core
+	local a1 = Instance.new("Attachment")
+	a1.Name = "LeakTop"
+	a1.Position = Vector3.new(0, lid + 5, 0)
+	a1.Parent = core
+	local leak = Instance.new("Beam")
+	leak.Name = "LightLeak"
+	leak.Attachment0 = a0
+	leak.Attachment1 = a1
+	leak.Texture = SOFT_GLOW
+	leak.TextureMode = Enum.TextureMode.Stretch
+	leak.TextureLength = 1
+	leak.TextureSpeed = 0
+	leak.FaceCamera = true
+	leak.LightEmission = 1
+	leak.LightInfluence = 0
+	leak.Segments = 1
+	leak.Width0 = width * 1.7
+	leak.Width1 = width * 1.7
+	leak.Color = ColorSequence.new(self.accent)
+	leak.Transparency = NumberSequence.new(1)
+	leak.Parent = core
+
 	self.model.WorldPivot = CFrame.identity
 	return self.model, {
 		height = height,
@@ -177,6 +211,7 @@ function Builder:finish(height: number, width: number): (Model, CrateInfo)
 		core = core,
 		light = light,
 		sparkle = sparkle,
+		leak = leak,
 	}
 end
 

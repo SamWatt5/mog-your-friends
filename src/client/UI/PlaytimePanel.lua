@@ -11,6 +11,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PlaytimeConfig = require(ReplicatedStorage.Shared.Config.PlaytimeConfig)
 
 local Kit = require(script.Parent.Kit)
+local Art = require(script.Parent.Art)
 local Panels = require(script.Parent.Panels)
 local Sound = require(script.Parent.Parent.Sound)
 
@@ -109,6 +110,7 @@ function PlaytimePanel.init(_screenGui: ScreenGui)
 			ZIndex = 3,
 			Parent = button,
 		})
+		Art.setEmoji(icon, "🎁")
 		local label = Kit.label({
 			Size = UDim2.new(1, -8, 0, 18),
 			Position = UDim2.fromOffset(4, 72),
@@ -189,15 +191,15 @@ function PlaytimePanel.init(_screenGui: ScreenGui)
 			cell.button.BackgroundTransparency = 0.6
 			cell.status.Text = "Claimed ✔"
 			cell.status.TextColor3 = UITheme.Colors.TextSecondary
-			cell.icon.Text = "📦"
+			Art.setEmoji(cell.icon, "📦")
 		else
 			Kit.setVariant(cell.button, UITheme.Tags.ToggleButton)
 			cell.button.BackgroundTransparency = 0
 			cell.status.TextColor3 = UITheme.Colors.TextPrimary
-			cell.icon.Text = "🎁"
+			Art.setEmoji(cell.icon, "🎁")
 		end
 		if state ~= "claimed" then
-			cell.icon.Text = "🎁"
+			Art.setEmoji(cell.icon, "🎁")
 		end
 	end
 

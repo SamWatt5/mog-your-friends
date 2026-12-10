@@ -8,7 +8,8 @@
 --     the lock state
 --   * per-zone look: when the player walks/teleports into a zone, tween
 --     the Lighting atmosphere / colour grade / clock / sky to that zone's
---     ZoneConfig.look, and back to the hub's golden hour on return
+--     ZoneConfig.look (clock, sun, ambient, atmosphere, grade, bloom,
+--     clouds, sky), and back to the hub's sunny daytime on return
 --   * Sigma Summit: purple lightning bolts while you're up there
 --
 -- Everything here is local only: Lighting edits on the client never
@@ -131,9 +132,11 @@ end)
 -- Zone looks ----------------------------------------------------------------
 
 type Baseline = {
-	clockTime: number,
+	lighting: { [string]: any },
 	atmosphere: { [string]: any }?,
 	grade: { [string]: any }?,
+	bloom: { [string]: any }?,
+	clouds: { [string]: any }?,
 	sky: { [string]: any }?,
 	hadSky: boolean,
 }
@@ -150,14 +153,65 @@ local function grade(): ColorCorrectionEffect?
 	return Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
 end
 
+local function bloom(): BloomEffect?
+	return Lighting:FindFirstChildOfClass("BloomEffect")
+end
+
+local function clouds(): Clouds?
+	return workspace.Terrain:FindFirstChildOfClass("Clouds")
+end
+
 local SKY_FIELDS = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "StarCount", "CelestialBodiesShown" }
+
+-- Look field -> { instance getter, property } (see ZoneConfig.LookDef).
+local LOOK_FIELDS: { [string]: { any } } = {
+	clockTime = { "lighting", "ClockTime" },
+	lightBrightness = { "lighting", "Brightness" },
+	ambient = { "lighting", "Ambient" },
+	outdoorAmbient = { "lighting", "OutdoorAmbient" },
+	colorShiftTop = { "lighting", "ColorShift_Top" },
+	atmosphereColor = { "atmosphere", "Color" },
+	atmosphereDecay = { "atmosphere", "Decay" },
+	atmosphereDensity = { "atmosphere", "Density" },
+	atmosphereHaze = { "atmosphere", "Haze" },
+	atmosphereGlare = { "atmosphere", "Glare" },
+	tint = { "grade", "TintColor" },
+	saturation = { "grade", "Saturation" },
+	contrast = { "grade", "Contrast" },
+	brightness = { "grade", "Brightness" },
+	bloomIntensity = { "bloom", "Intensity" },
+	cloudCover = { "clouds", "Cover" },
+	cloudColor = { "clouds", "Color" },
+}
+
+local function target(kind: string): Instance?
+	if kind == "lighting" then
+		return Lighting
+	elseif kind == "atmosphere" then
+		return atmosphere()
+	elseif kind == "grade" then
+		return grade()
+	elseif kind == "bloom" then
+		return bloom()
+	elseif kind == "clouds" then
+		return clouds()
+	end
+	return nil
+end
 
 local function captureBaseline()
 	if baseline then
 		return
 	end
-	local a = atmosphere()
-	local g = grade()
+	local captured: { [string]: { [string]: any } } = {}
+	for _, entry in LOOK_FIELDS do
+		local kind, prop = entry[1], entry[2]
+		local instance = target(kind)
+		if instance then
+			captured[kind] = captured[kind] or {}
+			captured[kind][prop] = (instance :: any)[prop]
+		end
+	end
 	local serverSky = Lighting:FindFirstChildOfClass("Sky")
 	local skyProps = nil
 	if serverSky then
@@ -167,9 +221,11 @@ local function captureBaseline()
 		end
 	end
 	baseline = {
-		clockTime = Lighting.ClockTime,
-		atmosphere = a and { Color = a.Color, Decay = a.Decay, Density = a.Density } or nil,
-		grade = g and { TintColor = g.TintColor, Saturation = g.Saturation, Contrast = g.Contrast, Brightness = g.Brightness } or nil,
+		lighting = captured.lighting or {},
+		atmosphere = captured.atmosphere,
+		grade = captured.grade,
+		bloom = captured.bloom,
+		clouds = captured.clouds,
 		sky = skyProps,
 		hadSky = serverSky ~= nil,
 	}
@@ -216,51 +272,28 @@ end
 local function applyLook(zone: ZoneConfig.ZoneDef)
 	captureBaseline()
 	local base = baseline :: Baseline
-	local look = zone.look
+	local look = zone.look :: { [string]: any }
 	local isHub = zone.id == ZoneConfig.HUB
 
-	local clock = if isHub then base.clockTime else (look.clockTime or base.clockTime)
-	tween(Lighting, { ClockTime = clock })
-
-	local a = atmosphere()
-	if a then
-		if isHub and base.atmosphere then
-			tween(a, base.atmosphere)
-		elseif not isHub then
-			local goal = {}
-			if look.atmosphereColor then
-				goal.Color = look.atmosphereColor
+	-- Start every zone from the hub baseline, then layer its look on top,
+	-- so fields a zone leaves out fall back to the hub value.
+	local goals: { [string]: { [string]: any } } = {
+		lighting = table.clone(base.lighting),
+		atmosphere = if base.atmosphere then table.clone(base.atmosphere) else {},
+		grade = if base.grade then table.clone(base.grade) else {},
+		bloom = if base.bloom then table.clone(base.bloom) else {},
+		clouds = if base.clouds then table.clone(base.clouds) else {},
+	}
+	if not isHub then
+		for field, entry in LOOK_FIELDS do
+			local value = look[field]
+			if value ~= nil then
+				goals[entry[1]][entry[2]] = value
 			end
-			if look.atmosphereDecay then
-				goal.Decay = look.atmosphereDecay
-			end
-			if look.atmosphereDensity then
-				goal.Density = look.atmosphereDensity
-			end
-			tween(a, goal)
 		end
 	end
-
-	local g = grade()
-	if g then
-		if isHub and base.grade then
-			tween(g, base.grade)
-		elseif not isHub then
-			local goal = {}
-			if look.tint then
-				goal.TintColor = look.tint
-			end
-			if look.saturation then
-				goal.Saturation = look.saturation
-			end
-			if look.contrast then
-				goal.Contrast = look.contrast
-			end
-			if look.brightness then
-				goal.Brightness = look.brightness
-			end
-			tween(g, goal)
-		end
+	for kind, goal in goals do
+		tween(target(kind), goal)
 	end
 
 	setSky(if isHub then nil else look.sky)

@@ -1,11 +1,16 @@
 -- Builds the whole world at server start, entirely from code so it lives
 -- in git (Creator Store decor is cloned from ServerStorage.WorldAssets,
 -- with primitive fallbacks when an asset is missing):
---   * golden-hour "main character" lighting: bloom, atmosphere, grading
---   * zone 1, Looksmax Plaza: neon spawn plaza, five grind stations
---     (ProximityPrompts with TaskId + ZoneId), capsule machine and
---     reward/ascend pads (OpenPanel), three zone gates, teleport pads,
---     big leaderboards, trees, lamps, meme signs, clouds, fireflies
+--   * sunny daytime lighting (summer sky, soft haze, light bloom); zones
+--     tween their own look on the client (client/World/ZoneClient)
+--   * all ground as Terrain, regenerated from scratch on every build
+--     (WorldKit.resetTerrain): lawns, hills, cobbled paths, fountain pond
+--   * zone 1, Looksmax Plaza: white-stone plaza with a colonnade and string
+--     lights, five grind stations (ProximityPrompts with TaskId + ZoneId),
+--     capsule machine and reward/ascend pads (OpenPanel), three zone gates,
+--     teleport pads, the LOOKSMAX PLAZA arch over the leaderboard court,
+--     a GIGACHAD statue, trees, flower beds, benches, lamps, meme signs.
+--     Neon is kept to accents: station rings, gate frames, signage.
 --   * zones 2-4 (ZoneConfig): Gym District, Glow-Up Spa, Sigma Summit,
 --     each with its own stations paying x zoneMultiplier (ZoneBuilder)
 --
@@ -50,13 +55,20 @@ local function polar(radius: number, degrees: number, y: number): Vector3
 end
 
 local function setupLighting()
-	Lighting.ClockTime = 16.9 -- golden hour: warm, long shadows, still bright
-	Lighting.Brightness = 3
-	Lighting.Ambient = Color3.fromRGB(90, 70, 110)
-	Lighting.OutdoorAmbient = Color3.fromRGB(150, 120, 170)
-	Lighting.EnvironmentDiffuseScale = 0.6
-	Lighting.EnvironmentSpecularScale = 0.8
+	-- Bright, sunny early afternoon: warm sun, soft blue haze, clean colours.
+	-- Zones tween away from this on the client (client/World/ZoneClient) and
+	-- back to whatever is set here when the player returns.
+	Lighting.ClockTime = 13.6
+	Lighting.GeographicLatitude = 28
+	Lighting.Brightness = 2.3
+	Lighting.Ambient = Color3.fromRGB(112, 112, 124)
+	Lighting.OutdoorAmbient = Color3.fromRGB(168, 168, 180)
+	Lighting.ColorShift_Top = Color3.fromRGB(255, 238, 212)
+	Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
+	Lighting.EnvironmentDiffuseScale = 1
+	Lighting.EnvironmentSpecularScale = 1
 	Lighting.GlobalShadows = true
+	Lighting.ExposureCompensation = -0.3
 
 	for _, child in Lighting:GetChildren() do
 		if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
@@ -64,39 +76,114 @@ local function setupLighting()
 		end
 	end
 
+	-- Creator Store "Bright Summer Clouds Sky" (112383421988700).
+	local sky = Instance.new("Sky")
+	sky.SkyboxBk = "rbxassetid://100404819070018"
+	sky.SkyboxDn = "rbxassetid://140604699121682"
+	sky.SkyboxFt = "rbxassetid://137547820179465"
+	sky.SkyboxLf = "rbxassetid://76153339593105"
+	sky.SkyboxRt = "rbxassetid://134913686735939"
+	sky.SkyboxUp = "rbxassetid://104788747162401"
+	sky.StarCount = 3000
+	sky.CelestialBodiesShown = true
+	sky.SunAngularSize = 11
+	sky.Parent = Lighting
+
 	local atmosphere = Instance.new("Atmosphere")
-	atmosphere.Density = 0.28
-	atmosphere.Offset = 0.15
-	atmosphere.Color = Color3.fromRGB(200, 150, 230)
-	atmosphere.Decay = Color3.fromRGB(110, 60, 140)
-	atmosphere.Glare = 0.4
-	atmosphere.Haze = 1.2
+	atmosphere.Density = 0.24
+	atmosphere.Offset = 0.12
+	atmosphere.Color = Color3.fromRGB(205, 225, 255)
+	atmosphere.Decay = Color3.fromRGB(130, 170, 220)
+	atmosphere.Glare = 0.15
+	atmosphere.Haze = 1
 	atmosphere.Parent = Lighting
 
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.5
-	bloom.Size = 28
-	bloom.Threshold = 1.6
+	bloom.Intensity = 0.25
+	bloom.Size = 24
+	bloom.Threshold = 2.3
 	bloom.Parent = Lighting
 
 	local grade = Instance.new("ColorCorrectionEffect")
-	grade.Saturation = 0.18
-	grade.Contrast = 0.08
+	grade.Saturation = 0.12
+	grade.Contrast = 0.06
 	grade.Brightness = 0.02
-	grade.TintColor = Color3.fromRGB(255, 240, 255)
+	grade.TintColor = Color3.fromRGB(255, 250, 242)
 	grade.Parent = Lighting
 
 	local rays = Instance.new("SunRaysEffect")
 	rays.Intensity = 0.06
-	rays.Spread = 0.6
+	rays.Spread = 0.5
 	rays.Parent = Lighting
+end
+
+-- Plaza palette: warm white stone, rose-quartz accents, gold trim.
+local STONE = Color3.fromRGB(246, 240, 232)
+local PAVING = Color3.fromRGB(226, 214, 200)
+local ROSE = Color3.fromRGB(255, 196, 214)
+local GOLD = Color3.fromRGB(255, 205, 90)
+local HEDGE = Color3.fromRGB(70, 140, 62)
+local BLOSSOMS = {
+	Color3.fromRGB(255, 160, 205),
+	Color3.fromRGB(255, 255, 255),
+	Color3.fromRGB(255, 214, 110),
+	Color3.fromRGB(205, 160, 255),
+	Color3.fromRGB(255, 120, 150),
+}
+local M = Enum.Material
+local GROUND_TOP = 0.6 -- grass sits a little below the plaza paving (PLAZA_TOP)
+
+local POND_CENTER = polar(102, -40, 0)
+local STATUE_CENTER = polar(100, -140, 0)
+
+-- Terrain: lawns, hills, cobbled paths, flower beds and the fountain pond.
+local function buildHubTerrain()
+	-- One grass sheet under the whole map (zones paint their own ground on
+	-- top), so the old Baseplate is never seen.
+	WorldKit.slab(M.Grass, Vector3.new(0, 0, -300), 1700, 1260, -12, GROUND_TOP)
+
+	-- Rolling hills on the horizon (a gap to the north keeps the view of
+	-- Sigma Summit's mountain open).
+	local rng = Random.new(5)
+	for i = 1, 16 do
+		local angle = i * (360 / 16) + rng:NextNumber(-6, 6)
+		if angle > 248 and angle < 292 then
+			continue
+		end
+		local r = rng:NextNumber(255, 330)
+		WorldKit.ball(M.Grass, polar(r, angle, rng:NextNumber(-48, -30)), rng:NextNumber(55, 80))
+	end
+
+	-- Cobbled apron around the plaza and paths out to the features.
+	WorldKit.column(M.Cobblestone, Vector3.zero, 79, -6, 0.85)
+	for _, angle in GATE_ANGLES do
+		WorldKit.path(M.Cobblestone, polar(70, angle, 0), polar(104, angle, 0), 18, 0.85)
+	end
+	WorldKit.path(M.Cobblestone, polar(70, -40, 0), polar(86, -40, 0), 10, 0.85)
+	WorldKit.path(M.Cobblestone, polar(70, -140, 0), polar(92, -140, 0), 10, 0.85)
+	-- Leaderboard court behind the LOOKSMAX PLAZA arch.
+	WorldKit.slab(M.Cobblestone, Vector3.new(0, 0, 94), 124, 48, -6, 0.85)
+
+	-- Flower beds (soil), planted with bushes in buildHubDecor.
+	for _, angle in { 30, 150 } do
+		WorldKit.column(M.Ground, polar(95, angle, 0), 10, -4, 0.75)
+	end
+	WorldKit.column(M.Ground, STATUE_CENTER, 15, -4, 0.75)
+
+	-- Fountain pond: limestone rim, water a little below the lawn.
+	WorldKit.column(M.Limestone, POND_CENTER, 20, -8, 1.4)
+	WorldKit.column(M.Slate, POND_CENTER, 17, -12, -4) -- dark bed so the water reads
+	WorldKit.column(M.Air, POND_CENTER, 16.5, 0, 6)
+	WorldKit.column(M.Water, POND_CENTER, 16.5, -4, 0)
 end
 
 local function buildGround(world: Folder)
 	local baseplate = workspace:FindFirstChild("Baseplate")
 	if baseplate and baseplate:IsA("BasePart") then
-		baseplate.Color = Color3.fromRGB(34, 26, 46)
-		baseplate.Material = Enum.Material.Slate
+		-- Kept as a safety floor under the terrain; grass-coloured in case a
+		-- corner ever peeks out past the terrain sheet.
+		baseplate.Color = Color3.fromRGB(104, 178, 76)
+		baseplate.Material = Enum.Material.Grass
 		for _, child in baseplate:GetChildren() do
 			if child:IsA("Texture") or child:IsA("Decal") then
 				child:Destroy()
@@ -104,41 +191,52 @@ local function buildGround(world: Folder)
 		end
 	end
 
-	-- Outer promenade ring (gates, boards, trees sit on it).
-	disc("Promenade", Vector3.zero, OUTER_RADIUS, 1, 0.5, {
-		Color = Color3.fromRGB(38, 30, 52),
-		Material = Enum.Material.Slate,
-		Parent = world,
-	})
-	disc("PromenadeRim", Vector3.zero, OUTER_RADIUS + 1.5, 0.8, 0.35, {
-		Color = UITheme.Colors.Violet,
-		Material = Enum.Material.Neon,
-		CastShadow = false,
-		Parent = world,
-	})
+	buildHubTerrain()
 
-	-- Plaza disc + neon rim.
-	disc("Plaza", Vector3.zero, PLAZA_RADIUS, 1, PLAZA_TOP, {
-		Color = Color3.fromRGB(48, 38, 66),
+	-- Plaza paving: a warm white stone disc with a rose-quartz curb, a rose
+	-- ring inlay and a four-point star around the spawn.
+	disc("PlazaCurb", Vector3.zero, PLAZA_RADIUS + 1.6, 2, PLAZA_TOP - 0.05, {
+		Color = ROSE,
 		Material = Enum.Material.Marble,
 		Parent = world,
 	})
-	disc("PlazaRim", Vector3.zero, PLAZA_RADIUS + 1.5, 0.9, PLAZA_TOP - 0.15, {
+	disc("Plaza", Vector3.zero, PLAZA_RADIUS, 2, PLAZA_TOP, {
+		Color = PAVING,
+		Material = Enum.Material.Pavement,
+		Parent = world,
+	})
+	disc("RingInlay", Vector3.zero, 31, 0.2, PLAZA_TOP + 0.06, {
+		Color = ROSE,
+		Material = Enum.Material.Marble,
+		CastShadow = false,
+		Parent = world,
+	})
+	disc("RingInlayInner", Vector3.zero, 28.5, 0.2, PLAZA_TOP + 0.08, {
+		Color = PAVING,
+		Material = Enum.Material.Pavement,
+		CastShadow = false,
+		Parent = world,
+	})
+	for i = 0, 3 do
+		decor({
+			Name = "StarInlay",
+			Size = Vector3.new(2.2, 0.2, 31),
+			CFrame = CFrame.new(0, PLAZA_TOP + 0.02, 0) * CFrame.Angles(0, math.rad(45 + i * 90), 0) * CFrame.new(0, 0, -15),
+			Color = GOLD,
+			Material = Enum.Material.Marble,
+			Parent = world,
+		})
+	end
+	-- Spawn circle: white stone pad with a neon ring (accent).
+	disc("SpawnRing", Vector3.zero, 13, 1.1, PLAZA_TOP + 0.15, {
 		Color = UITheme.Colors.Magenta,
 		Material = Enum.Material.Neon,
 		CastShadow = false,
 		Parent = world,
 	})
-	-- Inner spawn circle.
-	disc("SpawnRing", Vector3.zero, 13, 1.1, PLAZA_TOP + 0.05, {
-		Color = UITheme.Colors.Violet,
-		Material = Enum.Material.Neon,
-		CastShadow = false,
-		Parent = world,
-	})
-	disc("SpawnPad", Vector3.zero, 11.5, 1.2, PLAZA_TOP + 0.1, {
-		Color = Color3.fromRGB(30, 24, 42),
-		Material = Enum.Material.Glass,
+	disc("SpawnPad", Vector3.zero, 11.5, 1.2, PLAZA_TOP + 0.2, {
+		Color = STONE,
+		Material = Enum.Material.Marble,
 		Parent = world,
 	})
 
@@ -154,44 +252,52 @@ local function buildGround(world: Folder)
 		end
 	end
 
-	-- Neon pillars around the rim with floating orbs (offset half a step so
-	-- none stands in front of a gate).
-	local pillarCount = 12
-	for i = 1, pillarCount do
-		local angle = (i / pillarCount) * 360 + 15
-		local position = polar(PLAZA_RADIUS - 3, angle, 0)
-		local color = i % 2 == 0 and UITheme.Colors.Magenta or UITheme.Colors.Violet
+	-- Colonnade: white columns topped with flower urns, joined by string
+	-- lights (offset half a step so none stands in front of a gate).
+	local columnCount = 12
+	local tops = {}
+	for i = 1, columnCount do
+		local angle = (i / columnCount) * 360 + 15
+		local position = polar(PLAZA_RADIUS - 2.5, angle, PLAZA_TOP)
+		local model = Instance.new("Model")
+		model.Name = "Column"
+		part({ Name = "Plinth", Size = Vector3.new(5, 1.2, 5), CFrame = CFrame.new(position + Vector3.new(0, 0.6, 0)), Color = STONE, Material = Enum.Material.Marble, Parent = model })
 		part({
-			Name = "Pillar",
-			Size = Vector3.new(3, 16, 3),
-			CFrame = CFrame.new(position + Vector3.new(0, 8, 0)),
-			Color = Color3.fromRGB(40, 32, 56),
-			Material = Enum.Material.Slate,
-			Parent = world,
-		})
-		decor({
-			Name = "PillarStrip",
-			Size = Vector3.new(3.2, 0.6, 3.2),
-			CFrame = CFrame.new(position + Vector3.new(0, 15.2, 0)),
-			Color = color,
-			Material = Enum.Material.Neon,
-			Parent = world,
-		})
-		local orb = decor({
+			Name = "Shaft",
 			ClassName = "Part",
-			Shape = Enum.PartType.Ball,
-			Name = "Orb",
-			Size = Vector3.new(2.4, 2.4, 2.4),
-			CFrame = CFrame.new(position + Vector3.new(0, 19, 0)),
-			Color = color,
-			Material = Enum.Material.Neon,
-			Parent = world,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(15, 3, 3),
+			CFrame = CFrame.new(position + Vector3.new(0, 1.2 + 7.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = STONE,
+			Material = Enum.Material.Marble,
+			Parent = model,
 		})
-		WorldKit.light(orb, color, 18, 1.5)
-		spin(orb, 0, 0.8 + (i % 3) * 0.2)
+		decor({ Name = "Capital", Size = Vector3.new(4.6, 1.2, 4.6), CFrame = CFrame.new(position + Vector3.new(0, 16.8, 0)), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+		decor({ Name = "GoldBand", Size = Vector3.new(3.3, 0.5, 3.3), CFrame = CFrame.new(position + Vector3.new(0, 15.95, 0)), Color = GOLD, Material = Enum.Material.Metal, Parent = model })
+		decor({
+			Name = "Urn",
+			ClassName = "Part",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(2, 3.6, 3.6),
+			CFrame = CFrame.new(position + Vector3.new(0, 18.4, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = ROSE,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = model,
+		})
+		WorldKit.asset(if i % 2 == 0 then "BushA" else "BushB", CFrame.new(position + Vector3.new(0, 19, 0)) * CFrame.Angles(0, math.rad(i * 40), 0), model, {
+			height = 4.5,
+			canopy = BLOSSOMS[i % #BLOSSOMS + 1],
+			shadows = false,
+		})
+		model.Parent = world
+		table.insert(tops, position + Vector3.new(0, 15.6, 0))
+	end
+	local bulbColors = { Color3.fromRGB(255, 240, 200), Color3.fromRGB(255, 150, 205), GOLD }
+	for i, top in tops do
+		local nextTop = tops[i % #tops + 1]
+		WorldKit.stringLights(world, top, nextTop, 2.6, 7, bulbColors)
 	end
 end
-
 local function buildTitle(world: Folder)
 	local anchor = part({
 		Name = "TitleAnchor",
@@ -225,16 +331,16 @@ local function buildPanelPad(world: Folder, name: string, panel: string, labelTe
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(1.4, 20, 20),
 		CFrame = CFrame.new(position + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(36, 28, 50),
-		Material = Enum.Material.SmoothPlastic,
+		Color = STONE,
+		Material = Enum.Material.Marble,
 		Parent = model,
 	})
 	part({
 		Name = "Glow",
 		ClassName = "Part",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(1.3, 21, 21),
-		CFrame = CFrame.new(position + Vector3.new(0, 0.9, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Size = Vector3.new(1.2, 23, 23),
+		CFrame = CFrame.new(position + Vector3.new(0, 0.85, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = color,
 		Material = Enum.Material.Neon,
 		CastShadow = false,
@@ -244,7 +350,7 @@ local function buildPanelPad(world: Folder, name: string, panel: string, labelTe
 		Name = "Body",
 		Size = Vector3.new(8, 9, 8),
 		CFrame = CFrame.lookAt(position, Vector3.zero).Rotation + position + Vector3.new(0, 6.2, 0),
-		Color = Color3.fromRGB(52, 42, 72),
+		Color = STONE,
 		Material = Enum.Material.Marble,
 		Parent = model,
 	})
@@ -296,23 +402,25 @@ local function buildGates(world: Folder)
 		local cframe = CFrame.lookAt(gatePos, Vector3.new(0, PLAZA_TOP, 0))
 		ZoneBuilder.gate(world, zone, cframe)
 
-		-- Walkway from the plaza rim to the gate.
-		local mid = polar((PLAZA_RADIUS + GATE_RADIUS) / 2, angle, PLAZA_TOP - 0.5)
-		part({
-			Name = "Walkway",
-			Size = Vector3.new(16, 1, GATE_RADIUS - PLAZA_RADIUS + 4),
-			CFrame = CFrame.lookAt(mid, Vector3.new(0, mid.Y, 0)),
-			Color = Color3.fromRGB(44, 36, 60),
-			Material = Enum.Material.Marble,
-			Parent = world,
-		})
+		-- Walkway (cobbled terrain, buildHubTerrain) with neon edge strips.
+		local mid = polar((PLAZA_RADIUS + GATE_RADIUS) / 2, angle, PLAZA_TOP)
+		local along = CFrame.lookAt(mid, Vector3.new(0, mid.Y, 0))
 		for _, side in { -1, 1 } do
 			decor({
 				Name = "WalkwayGlow",
-				Size = Vector3.new(0.6, 0.3, GATE_RADIUS - PLAZA_RADIUS + 4),
-				CFrame = CFrame.lookAt(mid, Vector3.new(0, mid.Y, 0)) * CFrame.new(side * 8.2, 0.45, 0),
+				Size = Vector3.new(0.6, 0.3, GATE_RADIUS - PLAZA_RADIUS + 2),
+				CFrame = along * CFrame.new(side * 8.6, 0, 0),
 				Color = zone.accent,
 				Material = Enum.Material.Neon,
+				Parent = world,
+			})
+			-- Garden-wall hedges running sideways off the gate pillars.
+			part({
+				Name = "Hedge",
+				Size = Vector3.new(24, 3.6, 2.6),
+				CFrame = CFrame.lookAt(polar(GATE_RADIUS, angle, GROUND_TOP + 1.6), Vector3.new(0, GROUND_TOP + 1.6, 0)) * CFrame.new(side * 28, 0, 0),
+				Color = HEDGE,
+				Material = Enum.Material.LeafyGrass,
 				Parent = world,
 			})
 		end
@@ -357,13 +465,21 @@ local function buildLeaderboards(world: Folder)
 		for _, side in { -1, 1 } do
 			part({
 				Name = "Leg",
-				Size = Vector3.new(2, 5, 2),
+				Size = Vector3.new(2.4, 5, 2.4),
 				CFrame = cframe * CFrame.new(side * 9, -19.5, 0.5),
-				Color = Color3.fromRGB(40, 32, 56),
-				Material = Enum.Material.Metal,
+				Color = STONE,
+				Material = Enum.Material.Marble,
 				Parent = model,
 			})
 		end
+		part({
+			Name = "Plinth",
+			Size = Vector3.new(28, 1.6, 5),
+			CFrame = cframe * CFrame.new(0, -21.4, 0.5),
+			Color = ROSE,
+			Material = Enum.Material.Marble,
+			Parent = model,
+		})
 		local crown = decor({
 			Name = "Topper",
 			ClassName = "Part",
@@ -380,25 +496,6 @@ local function buildLeaderboards(world: Folder)
 	end
 end
 
-local function cloud(world: Folder, center: Vector3, scale: number)
-	local offsets = { Vector3.new(0, 0, 0), Vector3.new(9, -2, 3), Vector3.new(-9, -2, -2), Vector3.new(3, 3, -4) }
-	for i, offset in offsets do
-		local size = (if i == 1 then 18 else 12) * scale
-		decor({
-			Name = "Cloud",
-			ClassName = "Part",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(size, size * 0.7, size),
-			CFrame = CFrame.new(center + offset * scale),
-			Color = Color3.fromRGB(255, 235, 250),
-			Material = Enum.Material.SmoothPlastic,
-			Transparency = 0.15,
-			CanQuery = false,
-			Parent = world,
-		})
-	end
-end
-
 local function nearAny(angle: number, list: { number }, within: number): boolean
 	for _, a in list do
 		local diff = math.abs(((angle - a) + 180) % 360 - 180)
@@ -409,76 +506,210 @@ local function nearAny(angle: number, list: { number }, within: number): boolean
 	return false
 end
 
+-- Flowering bush (WorldAssets BushA/BushB) with a primitive fallback.
+local function bush(world: Instance, position: Vector3, height: number, blossom: Color3?, seed: number)
+	local placed = WorldKit.asset(if seed % 2 == 0 then "BushA" else "BushB", CFrame.new(position) * CFrame.Angles(0, math.rad(seed * 53), 0), world, {
+		height = height,
+		canopy = blossom,
+		shadows = false,
+	})
+	if not placed then
+		decor({ Name = "Bush", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(height * 1.3, height, height * 1.3), CFrame = CFrame.new(position + Vector3.new(0, height * 0.45, 0)), Color = blossom or HEDGE, Material = Enum.Material.LeafyGrass, Parent = world })
+	end
+end
+
+-- "LOOKSMAX PLAZA" arch over the south court, framing the leaderboards.
+local function buildArch(world: Folder)
+	local model = Instance.new("Model")
+	model.Name = "LooksmaxArch"
+	local base = CFrame.lookAt(Vector3.new(0, 0.6, 76), Vector3.new(0, 0.6, 0)) -- front faces the plaza
+	for _, side in { -1, 1 } do
+		part({ Name = "Plinth", Size = Vector3.new(7.5, 2, 7.5), CFrame = base * CFrame.new(side * 25, 1, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+		part({ Name = "Pier", Size = Vector3.new(5.5, 32, 5.5), CFrame = base * CFrame.new(side * 25, 18, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+		decor({ Name = "PierBand", Size = Vector3.new(5.9, 1, 5.9), CFrame = base * CFrame.new(side * 25, 8, 0), Color = ROSE, Material = Enum.Material.Marble, Parent = model })
+		decor({ Name = "Capital", Size = Vector3.new(7.5, 2, 7.5), CFrame = base * CFrame.new(side * 25, 35, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+		-- Planters at the feet of the arch.
+		for _, f in { -1, 1 } do
+			local p = (base * CFrame.new(side * 25 + f * 6, 0, -5)).Position
+			decor({ Name = "Planter", Size = Vector3.new(4, 2.4, 4), CFrame = CFrame.new(p + Vector3.new(0, 1.2, 0)), Color = ROSE, Material = Enum.Material.SmoothPlastic, CanCollide = true, Parent = model })
+			bush(model, p + Vector3.new(0, 2.2, 0), 4.5, BLOSSOMS[(side + f + 4) % #BLOSSOMS + 1], side * 3 + f)
+		end
+	end
+	local lintel = part({ Name = "Lintel", Size = Vector3.new(60, 7, 6), CFrame = base * CFrame.new(0, 39.5, 0), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+	decor({ Name = "LintelTrim", Size = Vector3.new(60.4, 1, 6.4), CFrame = base * CFrame.new(0, 36.4, 0), Color = GOLD, Material = Enum.Material.Neon, Parent = model })
+	decor({ Name = "Cornice", Size = Vector3.new(62, 1.4, 7.4), CFrame = base * CFrame.new(0, 43.7, 0), Color = ROSE, Material = Enum.Material.Marble, Parent = model })
+	local crest = decor({
+		Name = "Crest",
+		Size = Vector3.new(4, 4, 4),
+		CFrame = base * CFrame.new(0, 48, 0) * CFrame.Angles(math.rad(45), 0, math.rad(45)),
+		Color = GOLD,
+		Material = Enum.Material.Neon,
+		Parent = model,
+	})
+	spin(crest, 0.8, 0.5)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 20
+		gui.LightInfluence = 0
+		gui.MaxDistance = 400
+		gui.Parent = lintel
+		local text = label(gui, "✨ LOOKSMAX PLAZA ✨", UDim2.fromScale(0.96, 0.84), UDim2.fromScale(0.02, 0.08), Color3.fromRGB(240, 70, 160), Enum.Font.FredokaOne)
+		text.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+		text.TextStrokeTransparency = 0
+	end
+	model.Parent = world
+end
+
+-- Golden "GIGACHAD" statue on a marble plinth (NW lawn).
+local function buildStatue(world: Folder)
+	local model = Instance.new("Model")
+	model.Name = "GigachadStatue"
+	local c = STATUE_CENTER
+	local facing = CFrame.lookAt(Vector3.new(c.X, 0, c.Z), Vector3.new(0, 0, 0))
+	disc("StatueStep", c, 8.5, 1.6, 1.8, { Color = STONE, Material = Enum.Material.Marble, Parent = model })
+	disc("StatueStep2", c, 6.5, 1.6, 3.4, { Color = ROSE, Material = Enum.Material.Marble, Parent = model })
+	local block = part({ Name = "StatueBlock", Size = Vector3.new(7, 8, 7), CFrame = facing.Rotation + Vector3.new(c.X, 7.4, c.Z), Color = STONE, Material = Enum.Material.Marble, Parent = model })
+	decor({ Name = "StatueCap", Size = Vector3.new(8, 1, 8), CFrame = facing.Rotation + Vector3.new(c.X, 11.9, c.Z), Color = GOLD, Material = Enum.Material.Metal, Parent = model })
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 30
+	gui.LightInfluence = 0.3
+	gui.Parent = block
+	local title = label(gui, "GIGACHAD", UDim2.fromScale(0.9, 0.3), UDim2.fromScale(0.05, 0.15), GOLD, Enum.Font.FredokaOne)
+	title.TextStrokeColor3 = Color3.fromRGB(90, 60, 20)
+	title.TextStrokeTransparency = 0
+	local sub = label(gui, "founder of mewing\n(probably)", UDim2.fromScale(0.9, 0.3), UDim2.fromScale(0.05, 0.5), Color3.fromRGB(120, 100, 90), Enum.Font.FredokaOne)
+	sub.TextStrokeTransparency = 1
+	model.Parent = world
+	-- The jawline bust (ForgeGUI prop) cast in gold; async, skipped on failure.
+	ModelLoader.placeDecor("mewing", CFrame.new(c.X, 12.4, c.Z) * facing.Rotation, 15, model, GOLD)
+	for i = 1, 8 do
+		local a = i * 45 + 22.5
+		bush(world, polar(12, a, 0.6) + Vector3.new(c.X, 0, c.Z), 3.5 + (i % 2), BLOSSOMS[i % #BLOSSOMS + 1], i)
+	end
+end
+
+-- Fountain pond (NE lawn): the water is terrain; the fountain is WorldAssets.
+local function buildPond(world: Folder)
+	local c = POND_CENTER
+	if not WorldKit.asset("Fountain", CFrame.new(c.X, -0.6, c.Z), world, { height = 13, collide = true, shadows = true }) then
+		disc("FountainBowl", c, 6, 3, 2.5, { Color = STONE, Material = Enum.Material.Marble, Parent = world })
+	end
+	local spray = decor({ Name = "FountainSpray", Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(c.X, 13, c.Z), Transparency = 1, CanQuery = false, Parent = world })
+	WorldKit.emitter(spray, {
+		Name = "Spray",
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+		Color = ColorSequence.new(Color3.fromRGB(220, 245, 255)),
+		LightEmission = 0.4,
+		Rate = 30,
+		Lifetime = NumberRange.new(1.2, 1.8),
+		Speed = NumberRange.new(10, 14),
+		SpreadAngle = Vector2.new(18, 18),
+		Acceleration = Vector3.new(0, -24, 0),
+		Size = NumberSequence.new(0.5, 0.2),
+		Transparency = NumberSequence.new(0.2, 0.8),
+		EmissionDirection = Enum.NormalId.Top,
+	})
+	for i, a in { 150, 200, 250 } do
+		local p = polar(24, a, 0) + Vector3.new(c.X, GROUND_TOP, c.Z)
+		WorldKit.bench(world, CFrame.lookAt(p, Vector3.new(c.X, p.Y, c.Z)))
+		if i < 3 then
+			bush(world, polar(24, a + 25, 0) + Vector3.new(c.X, GROUND_TOP, c.Z), 4, BLOSSOMS[i], i)
+		end
+	end
+end
+
 local function buildHubDecor(world: Folder)
-	-- Trees around the promenade (skip gates and the leaderboard arc).
+	buildArch(world)
+	buildStatue(world)
+	buildPond(world)
+
+	-- Trees: an inner ring around the lawn and a looser outer wood.
 	local gateAngles = { 180, 0, 270 }
+	local signAngles = { -62, -118, 145, 35 }
+	local featureAngles = { -40, -140 }
 	local trees = { "TreeA", "TreeB", "TreeC", "TreeD" }
-	local canopies = { Color3.fromRGB(255, 140, 210), Color3.fromRGB(190, 140, 255), Color3.fromRGB(255, 190, 120) }
+	local greens = { Color3.fromRGB(92, 170, 70), Color3.fromRGB(120, 190, 80), Color3.fromRGB(76, 150, 72) }
 	local index = 0
-	local signAngles = { 315, 225, 145, 35 }
-	for angle = 7.5, 352.5, 15 do
-		if nearAny(angle, gateAngles, 18) or nearAny(angle, signAngles, 9) or (angle > 45 and angle < 135) then
+	for angle = 6, 354, 12 do
+		if nearAny(angle, gateAngles, 18) or nearAny(angle, signAngles, 8) or nearAny(angle, featureAngles, 14) then
 			continue
 		end
 		index += 1
-		local position = polar(120, angle, 0.5)
-		local placed = WorldKit.tree(trees[index % #trees + 1], position, world, 26 + (index % 3) * 5, canopies[index % #canopies + 1], index * 47)
+		-- Behind the leaderboards the ring steps back so the boards stay clear.
+		local r = if angle > 48 and angle < 132 then 134 else 122
+		local position = polar(r, angle, GROUND_TOP)
+		-- Mostly green, every fourth tree in pink blossom.
+		local canopy = if index % 4 == 0 then BLOSSOMS[1] else greens[index % #greens + 1]
+		local placed = WorldKit.tree(trees[index % #trees + 1], position, world, 28 + (index % 3) * 5, canopy, index * 47)
 		if not placed then
-			part({ Name = "TreeTrunk", Size = Vector3.new(2.5, 14, 2.5), CFrame = CFrame.new(position + Vector3.new(0, 7, 0)), Color = Color3.fromRGB(90, 60, 50), Material = Enum.Material.Wood, Parent = world })
-			decor({ Name = "TreeTop", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(14, 12, 14), CFrame = CFrame.new(position + Vector3.new(0, 17, 0)), Color = canopies[index % #canopies + 1], Material = Enum.Material.Grass, CastShadow = true, Parent = world })
+			part({ Name = "TreeTrunk", Size = Vector3.new(2.5, 14, 2.5), CFrame = CFrame.new(position + Vector3.new(0, 7, 0)), Color = Color3.fromRGB(120, 84, 60), Material = Enum.Material.Wood, Parent = world })
+			decor({ Name = "TreeTop", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(14, 12, 14), CFrame = CFrame.new(position + Vector3.new(0, 17, 0)), Color = canopy, Material = Enum.Material.LeafyGrass, CastShadow = true, Parent = world })
 		end
 	end
+	local rng = Random.new(23)
+	for i = 1, 26 do
+		local angle = i * (360 / 26) + rng:NextNumber(-5, 5)
+		if nearAny(angle, gateAngles, 14) then
+			continue
+		end
+		local position = polar(rng:NextNumber(168, 215), angle, GROUND_TOP)
+		WorldKit.tree(if i % 3 == 0 then "TreeTall" else trees[i % #trees + 1], position, world, rng:NextNumber(34, 48), greens[i % #greens + 1], i * 31)
+	end
 
-	-- Lamps between pillars.
+	-- Lamps around the cobbled apron, each with a bench either side.
 	for _, angle in { 30, 150, 210, 330, 240, 300 } do
-		local position = polar(78, angle, 0.5)
-		local lamp = WorldKit.asset("StreetLamp", CFrame.lookAt(position, Vector3.new(0, 0.5, 0)), world, { height = 20, collide = true })
+		local position = polar(78, angle, GROUND_TOP)
+		local lamp = WorldKit.asset("StreetLamp", CFrame.lookAt(position, Vector3.new(0, GROUND_TOP, 0)), world, { height = 20, collide = true })
 		if not lamp then
-			part({ Name = "LampPole", Size = Vector3.new(1, 18, 1), CFrame = CFrame.new(position + Vector3.new(0, 9, 0)), Color = Color3.fromRGB(40, 32, 56), Material = Enum.Material.Metal, Parent = world })
+			part({ Name = "LampPole", Size = Vector3.new(1, 18, 1), CFrame = CFrame.new(position + Vector3.new(0, 9, 0)), Color = Color3.fromRGB(60, 56, 64), Material = Enum.Material.Metal, Parent = world })
 			local bulb = decor({ Name = "LampBulb", ClassName = "Part", Shape = Enum.PartType.Ball, Size = Vector3.new(2.5, 2.5, 2.5), CFrame = CFrame.new(position + Vector3.new(0, 19, 0)), Color = UITheme.Colors.Gold, Material = Enum.Material.Neon, Parent = world })
 			WorldKit.light(bulb, UITheme.Colors.Gold, 22, 1.5)
 		end
+		for _, offset in { -7, 7 } do
+			local p = polar(77, angle + offset, GROUND_TOP + 0.25)
+			WorldKit.bench(world, CFrame.lookAt(p, Vector3.new(0, p.Y, 0)))
+		end
 	end
 
-	-- Meme signs.
+	-- Flower beds (terrain soil) planted with blossoming bushes.
+	for b, angle in { 30, 150 } do
+		local center = polar(95, angle, GROUND_TOP)
+		for i = 1, 6 do
+			local a = i * 60 + b * 20
+			local r = if i % 2 == 0 then 5.5 else 3
+			bush(world, center + Vector3.new(math.cos(math.rad(a)) * r, 0, math.sin(math.rad(a)) * r), 3.5 + (i % 3), BLOSSOMS[(i + b) % #BLOSSOMS + 1], i + b)
+		end
+	end
+	-- Low bushes dotted along the plaza curb, between the lamps.
+	for i, angle in { 60, 120, 165, 195, 225, 255, 285, 315, 345, 15 } do
+		bush(world, polar(76, angle + 8, GROUND_TOP), 3.2, if i % 3 == 0 then BLOSSOMS[(i % #BLOSSOMS) + 1] else nil, i)
+	end
+
+	-- Meme signs: white boards, bright lettering.
 	local signs = {
-		{ "CERTIFIED MOG ZONE", "mewing is mandatory beyond this point", -45 },
-		{ "NO MIDS ALLOWED", "(gates open as your Mog tier rises)", -135 },
+		{ "CERTIFIED MOG ZONE", "mewing is mandatory beyond this point", -62 },
+		{ "NO MIDS ALLOWED", "(gates open as your Mog tier rises)", -118 },
 		{ "RATIO'D? GRIND HARDER", "the stations don't judge. we do.", 145 },
 		{ "LOOKSMAX OR RELAX", "you can't do both", 35 },
 	}
 	for i, s in signs do
-		local position = polar(110, s[3], 13)
-		WorldKit.sign(world, s[1], CFrame.lookAt(position, Vector3.new(0, position.Y, 0)), Vector2.new(24, 8), if i % 2 == 0 then UITheme.Colors.Gold else UITheme.Colors.Magenta, s[2])
-		part({ Name = "SignPost", Size = Vector3.new(1.5, 8.5, 1.5), CFrame = CFrame.new(position - Vector3.new(0, 8.5, 0)), Color = Color3.fromRGB(40, 32, 56), Material = Enum.Material.Metal, Parent = world })
-	end
-
-	-- A few crystals by the title.
-	for i, x in { -40, 40 } do
-		local placed = WorldKit.asset("CrystalBig", CFrame.new(x, 0.5, -112) * CFrame.Angles(0, math.rad(i * 70), 0), world, {
-			height = 16,
-			tint = if i == 1 then UITheme.Colors.Magenta else UITheme.Colors.Violet,
-			collide = true,
+		local position = polar(112, s[3], 13)
+		local color = if i % 2 == 0 then Color3.fromRGB(140, 80, 235) else Color3.fromRGB(240, 70, 160)
+		WorldKit.sign(world, s[1], CFrame.lookAt(position, Vector3.new(0, position.Y, 0)), Vector2.new(24, 8), color, s[2], {
+			board = STONE,
+			material = Enum.Material.Marble,
+			stroke = Color3.fromRGB(255, 255, 255),
+			subColor = Color3.fromRGB(80, 70, 96),
 		})
-		if placed then
-			for _, d in placed:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.Material = Enum.Material.Neon
-					d.Transparency = 0.1
-				end
-			end
-		end
+		part({ Name = "SignPost", Size = Vector3.new(1.5, 8.5, 1.5), CFrame = CFrame.new(position - Vector3.new(0, 8.5, 0)), Color = STONE, Material = Enum.Material.Marble, Parent = world })
 	end
 
-	-- Clouds drifting high around the hub.
-	local rng = Random.new(11)
-	for i = 1, 9 do
-		local position = polar(rng:NextNumber(170, 300), i * 40 + rng:NextNumber(-10, 10), rng:NextNumber(70, 120))
-		cloud(world, position, rng:NextNumber(0.9, 1.6))
-	end
-
-	-- Golden fireflies over the plaza.
-	ZoneBuilder.ambience(world, Vector3.new(0, 12, 0), Vector3.new(230, 18, 230), ColorSequence.new(UITheme.Colors.Gold, UITheme.Colors.Magenta), 45)
+	-- Drifting golden pollen over the plaza.
+	ZoneBuilder.ambience(world, Vector3.new(0, 12, 0), Vector3.new(230, 18, 230), ColorSequence.new(UITheme.Colors.Gold, Color3.fromRGB(255, 255, 255)), 22)
 end
 
 function WorldBuilder.build()
@@ -491,6 +722,7 @@ function WorldBuilder.build()
 	world.Name = "World"
 
 	setupLighting()
+	WorldKit.resetTerrain() -- idempotent: wipes and regenerates all terrain
 	buildGround(world)
 	buildTitle(world)
 

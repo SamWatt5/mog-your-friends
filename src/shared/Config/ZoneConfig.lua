@@ -27,17 +27,27 @@ export type SkyDef = {
 }
 
 -- Per-zone look, tweened in on the client when the player enters the zone
--- (client/World/ZoneClient). The hub's entry is "no change": the golden
--- hour Lighting WorldBuilder sets up is restored as-is.
+-- (client/World/ZoneClient). The hub's entry is "no change": the sunny
+-- daytime Lighting WorldBuilder sets up is restored as-is. Every field is
+-- optional; anything left out keeps the hub value.
 export type LookDef = {
 	clockTime: number?,
+	lightBrightness: number?, -- Lighting.Brightness
+	ambient: Color3?, -- Lighting.Ambient
+	outdoorAmbient: Color3?, -- Lighting.OutdoorAmbient
+	colorShiftTop: Color3?, -- Lighting.ColorShift_Top (sun tint)
 	atmosphereColor: Color3?,
 	atmosphereDecay: Color3?,
 	atmosphereDensity: number?,
+	atmosphereHaze: number?,
+	atmosphereGlare: number?,
 	tint: Color3?,
 	saturation: number?,
 	contrast: number?,
 	brightness: number?, -- ColorCorrection brightness
+	bloomIntensity: number?,
+	cloudCover: number?, -- Terrain.Clouds
+	cloudColor: Color3?,
 	sky: SkyDef?,
 }
 
@@ -52,8 +62,12 @@ export type ZoneDef = {
 	radius: number, -- walkable radius; trespass checks use radius + TRESPASS_MARGIN
 	accent: Color3,
 	accent2: Color3,
-	floorColor: Color3,
+	floorColor: Color3, -- fallback floor disc (zones without a terrain theme)
 	floorMaterial: Enum.Material,
+	stone: Color3, -- station / pad plinths in this zone
+	stoneMaterial: Enum.Material,
+	gateColor: Color3, -- this zone's gate pillars in the hub
+	gateMaterial: Enum.Material,
 	look: LookDef,
 }
 
@@ -66,6 +80,18 @@ local SKY_VAPORWAVE: SkyDef = {
 	rt = "rbxassetid://8981170042",
 	up = "rbxassetid://8981163371",
 	stars = 3000,
+	celestial = false,
+}
+
+local SKY_SUNSET: SkyDef = {
+	-- Creator Store "Classical Sunset Sky Skybox Sunset Orange Clouds" (73710860495981)
+	bk = "rbxassetid://15502525195",
+	dn = "rbxassetid://15502522797",
+	ft = "rbxassetid://15502524520",
+	lf = "rbxassetid://15502522129",
+	rt = "rbxassetid://15502523711",
+	up = "rbxassetid://15502526102",
+	stars = 0,
 	celestial = false,
 }
 
@@ -93,9 +119,13 @@ local zones: { [string]: ZoneDef } = {
 		radius = 100,
 		accent = Color3.fromRGB(255, 77, 225),
 		accent2 = Color3.fromRGB(155, 92, 255),
-		floorColor = Color3.fromRGB(48, 38, 66),
-		floorMaterial = Enum.Material.Marble,
-		look = {}, -- the hub keeps WorldBuilder's golden-hour Lighting
+		floorColor = Color3.fromRGB(238, 230, 218),
+		floorMaterial = Enum.Material.Pavement,
+		stone = Color3.fromRGB(246, 240, 232),
+		stoneMaterial = Enum.Material.Marble,
+		gateColor = Color3.fromRGB(246, 240, 232),
+		gateMaterial = Enum.Material.Marble,
+		look = {}, -- the hub keeps WorldBuilder's sunny daytime Lighting
 	},
 	gym = {
 		id = "gym",
@@ -108,18 +138,32 @@ local zones: { [string]: ZoneDef } = {
 		radius = 105,
 		accent = Color3.fromRGB(60, 255, 140),
 		accent2 = Color3.fromRGB(255, 140, 40),
-		floorColor = Color3.fromRGB(28, 32, 36),
-		floorMaterial = Enum.Material.DiamondPlate,
+		floorColor = Color3.fromRGB(56, 56, 62),
+		floorMaterial = Enum.Material.Asphalt,
+		stone = Color3.fromRGB(120, 118, 116),
+		stoneMaterial = Enum.Material.Concrete,
+		gateColor = Color3.fromRGB(150, 76, 58),
+		gateMaterial = Enum.Material.Brick,
 		look = {
-			clockTime = 19.2,
-			atmosphereColor = Color3.fromRGB(120, 255, 170),
-			atmosphereDecay = Color3.fromRGB(40, 90, 60),
-			atmosphereDensity = 0.34,
-			tint = Color3.fromRGB(225, 255, 230),
-			saturation = 0.3,
-			contrast = 0.14,
+			-- Gritty street at sunset: low orange sun, warm smoggy haze.
+			clockTime = 17.3,
+			lightBrightness = 3.2,
+			ambient = Color3.fromRGB(150, 116, 104),
+			outdoorAmbient = Color3.fromRGB(196, 146, 124),
+			colorShiftTop = Color3.fromRGB(255, 170, 100),
+			atmosphereColor = Color3.fromRGB(255, 176, 120),
+			atmosphereDecay = Color3.fromRGB(150, 80, 60),
+			atmosphereDensity = 0.36,
+			atmosphereHaze = 2.2,
+			atmosphereGlare = 0.8,
+			tint = Color3.fromRGB(255, 228, 205),
+			saturation = 0.08,
+			contrast = 0.16,
 			brightness = 0,
-			sky = SKY_VAPORWAVE, -- synthwave grid: neon gym energy
+			bloomIntensity = 0.45,
+			cloudCover = 0.62,
+			cloudColor = Color3.fromRGB(255, 200, 170),
+			sky = SKY_SUNSET,
 		},
 	},
 	spa = {
@@ -133,17 +177,32 @@ local zones: { [string]: ZoneDef } = {
 		radius = 105,
 		accent = Color3.fromRGB(255, 170, 220),
 		accent2 = Color3.fromRGB(140, 230, 255),
-		floorColor = Color3.fromRGB(250, 228, 240),
+		floorColor = Color3.fromRGB(255, 226, 236),
 		floorMaterial = Enum.Material.Marble,
+		stone = Color3.fromRGB(255, 244, 248),
+		stoneMaterial = Enum.Material.Marble,
+		gateColor = Color3.fromRGB(255, 226, 238),
+		gateMaterial = Enum.Material.Marble,
 		look = {
-			clockTime = 15.5,
-			atmosphereColor = Color3.fromRGB(255, 200, 235),
-			atmosphereDecay = Color3.fromRGB(200, 150, 230),
-			atmosphereDensity = 0.3,
-			tint = Color3.fromRGB(255, 238, 250),
-			saturation = 0.05,
+			-- Soft pink afternoon in a steamy garden.
+			clockTime = 15.2,
+			lightBrightness = 2.8,
+			ambient = Color3.fromRGB(140, 120, 135),
+			outdoorAmbient = Color3.fromRGB(190, 160, 180),
+			colorShiftTop = Color3.fromRGB(255, 215, 230),
+			atmosphereColor = Color3.fromRGB(255, 205, 230),
+			atmosphereDecay = Color3.fromRGB(255, 160, 205),
+			atmosphereDensity = 0.36,
+			atmosphereHaze = 2.4,
+			atmosphereGlare = 0.3,
+			tint = Color3.fromRGB(255, 236, 246),
+			saturation = 0.08,
 			contrast = 0.02,
 			brightness = 0.05,
+			bloomIntensity = 0.4,
+			cloudCover = 0.5,
+			cloudColor = Color3.fromRGB(255, 225, 240),
+			sky = SKY_VAPORWAVE, -- pastel pink-purple clouds
 		},
 	},
 	summit = {
@@ -157,17 +216,30 @@ local zones: { [string]: ZoneDef } = {
 		radius = 100,
 		accent = Color3.fromRGB(170, 80, 255),
 		accent2 = Color3.fromRGB(255, 215, 94),
-		floorColor = Color3.fromRGB(30, 26, 40),
-		floorMaterial = Enum.Material.Basalt,
+		floorColor = Color3.fromRGB(238, 244, 255),
+		floorMaterial = Enum.Material.Snow,
+		stone = Color3.fromRGB(86, 96, 120),
+		stoneMaterial = Enum.Material.Slate,
+		gateColor = Color3.fromRGB(110, 122, 148),
+		gateMaterial = Enum.Material.Slate,
 		look = {
-			clockTime = 0.5,
-			atmosphereColor = Color3.fromRGB(120, 70, 200),
-			atmosphereDecay = Color3.fromRGB(30, 10, 60),
-			atmosphereDensity = 0.42,
-			tint = Color3.fromRGB(225, 205, 255),
-			saturation = 0.2,
-			contrast = 0.2,
-			brightness = -0.02,
+			-- Night on the peak: galaxy sky, cold blue moonlight on snow.
+			clockTime = 0.3,
+			lightBrightness = 2,
+			ambient = Color3.fromRGB(70, 84, 130),
+			outdoorAmbient = Color3.fromRGB(96, 116, 170),
+			colorShiftTop = Color3.fromRGB(150, 185, 255),
+			atmosphereColor = Color3.fromRGB(120, 150, 230),
+			atmosphereDecay = Color3.fromRGB(40, 50, 110),
+			atmosphereDensity = 0.36,
+			atmosphereHaze = 1.4,
+			atmosphereGlare = 0,
+			tint = Color3.fromRGB(215, 228, 255),
+			saturation = 0.12,
+			contrast = 0.16,
+			brightness = 0,
+			bloomIntensity = 0.6,
+			cloudCover = 0,
 			sky = SKY_GALAXY,
 		},
 	},

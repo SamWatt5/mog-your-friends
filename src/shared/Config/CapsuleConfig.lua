@@ -24,8 +24,8 @@ CapsuleConfig.list = {
 	{
 		id = "Standard", -- id kept from the original single capsule for save compat (pityCounters)
 		name = "Chopped Capsule",
-		cloutCost = 50,
-		weights = { Common = 600, Uncommon = 250, Rare = 110, Epic = 32, Mythic = 7, Secret = 1 },
+		cloutCost = 200,
+		weights = { Common = 650, Uncommon = 260, Rare = 80, Epic = 8, Mythic = 1, Secret = 0.1 },
 		pityFloor = "Rare",
 		pityThreshold = 30,
 		color = Color3.fromRGB(160, 160, 175),
@@ -33,8 +33,8 @@ CapsuleConfig.list = {
 	{
 		id = "Gym",
 		name = "Gym Rat Capsule",
-		cloutCost = 1500,
-		weights = { Uncommon = 600, Rare = 300, Epic = 80, Mythic = 16, Secret = 2 },
+		cloutCost = 8000,
+		weights = { Uncommon = 600, Rare = 300, Epic = 50, Mythic = 5, Secret = 0.5 },
 		pityFloor = "Epic",
 		pityThreshold = 40,
 		color = Color3.fromRGB(90, 200, 110),
@@ -42,8 +42,8 @@ CapsuleConfig.list = {
 	{
 		id = "Sigma",
 		name = "Sigma Capsule",
-		cloutCost = 40000,
-		weights = { Rare = 600, Epic = 300, Mythic = 70, Secret = 8 },
+		cloutCost = 90000,
+		weights = { Rare = 600, Epic = 300, Mythic = 40, Secret = 3 },
 		pityFloor = "Mythic",
 		pityThreshold = 50,
 		color = Color3.fromRGB(155, 92, 255),
@@ -51,8 +51,8 @@ CapsuleConfig.list = {
 	{
 		id = "Mogger",
 		name = "Mogger Capsule",
-		cloutCost = 1000000,
-		weights = { Epic = 600, Mythic = 300, Secret = 50 },
+		cloutCost = 2000000,
+		weights = { Epic = 600, Mythic = 300, Secret = 40 },
 		pityFloor = "Secret",
 		pityThreshold = 80,
 		color = Color3.fromRGB(255, 77, 225),

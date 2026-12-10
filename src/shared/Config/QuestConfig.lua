@@ -40,7 +40,7 @@ QuestConfig.pool = {
 		kind = "task",
 		text = "Complete {n} grind tasks",
 		target = 10,
-		reward = { kind = "clout", amount = 300, incomeSeconds = 120, label = "Clout" },
+		reward = { kind = "clout", amount = 300, incomeSeconds = 60, label = "Clout" },
 	},
 	{
 		id = "tasks_25",
@@ -54,7 +54,7 @@ QuestConfig.pool = {
 		kind = "capsule",
 		text = "Open {n} capsules",
 		target = 5,
-		reward = { kind = "clout", amount = 400, incomeSeconds = 180, label = "Clout" },
+		reward = { kind = "clout", amount = 400, incomeSeconds = 90, label = "Clout" },
 	},
 	{
 		id = "capsules_15",
@@ -69,7 +69,7 @@ QuestConfig.pool = {
 		text = "Earn {n} Clout",
 		target = 1000,
 		incomeSeconds = 300,
-		reward = { kind = "clout", amount = 500, incomeSeconds = 180, label = "Clout" },
+		reward = { kind = "clout", amount = 500, incomeSeconds = 90, label = "Clout" },
 	},
 	{
 		id = "clout_big",
@@ -84,14 +84,14 @@ QuestConfig.pool = {
 		kind = "epicHatch",
 		text = "Hatch an Epic or rarer Aura",
 		target = 1,
-		reward = { kind = "clout", amount = 1000, incomeSeconds = 300, label = "Clout" },
+		reward = { kind = "clout", amount = 1000, incomeSeconds = 120, label = "Clout" },
 	},
 	{
 		id = "battle_1",
 		kind = "battleWin",
 		text = "Win a battle",
 		target = 1,
-		reward = { kind = "clout", amount = 800, incomeSeconds = 240, label = "Clout" },
+		reward = { kind = "clout", amount = 800, incomeSeconds = 120, label = "Clout" },
 	},
 	{
 		id = "battle_3",

@@ -23,7 +23,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		stat = "grindRate",
 		value = 0.5,
 		durationSeconds = 600,
-		cloutCost = 80,
+		cloutCost = 5000,
 		robuxProductId = 0,
 	},
 	luck_boost = {
@@ -32,7 +32,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		stat = "gachaLuck",
 		value = 0.3,
 		durationSeconds = 600,
-		cloutCost = 120,
+		cloutCost = 8000,
 		robuxProductId = 0,
 	},
 	battle_boost = {
@@ -41,7 +41,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		stat = "battleHitWindow",
 		value = 0.05,
 		durationSeconds = 600,
-		cloutCost = 100,
+		cloutCost = 3000,
 		robuxProductId = 0,
 	},
 	decay_shield = {
@@ -50,7 +50,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		stat = "decayResistance",
 		value = 1,
 		durationSeconds = 300,
-		cloutCost = 60,
+		cloutCost = 2000,
 		robuxProductId = 0,
 	},
 }

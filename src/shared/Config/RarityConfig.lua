@@ -1,8 +1,9 @@
 -- Rarity ladder shared by the Aura gacha and any future cosmetic systems.
 -- weight = relative odds in the cheapest capsule (CapsuleConfig scales it
 -- per capsule). income/mogRate are what one equipped Aura of this rarity
--- farms per second -- deliberately exponential, so every rarity step up
--- feels like a real jump instead of +10%.
+-- farms per second -- each rarity step is ~2.5-3x, so a step up feels like a
+-- real jump. (Balance pass: was 4-7x per step, which let one lucky early pull
+-- snowball the whole run in minutes; see vault Systems/Balance.md.)
 
 export type RarityName = "Common" | "Uncommon" | "Rare" | "Epic" | "Mythic" | "Secret"
 
@@ -29,40 +30,40 @@ local RarityConfig: { [RarityName]: RarityInfo } = {
 		weight = 250,
 		color = Color3.fromRGB(90, 200, 110),
 		statMultiplier = 1.5,
-		income = 4,
-		mogRate = 2,
+		income = 2.5,
+		mogRate = 1.25,
 	},
 	Rare = {
 		name = "Rare",
 		weight = 110,
 		color = Color3.fromRGB(70, 140, 230),
 		statMultiplier = 2.25,
-		income = 15,
-		mogRate = 8,
+		income = 6,
+		mogRate = 3,
 	},
 	Epic = {
 		name = "Epic",
 		weight = 32,
 		color = Color3.fromRGB(170, 80, 230),
 		statMultiplier = 3.5,
-		income = 60,
-		mogRate = 30,
+		income = 15,
+		mogRate = 7.5,
 	},
 	Mythic = {
 		name = "Mythic",
 		weight = 7,
 		color = Color3.fromRGB(230, 170, 30),
 		statMultiplier = 5.5,
-		income = 300,
-		mogRate = 150,
+		income = 40,
+		mogRate = 20,
 	},
 	Secret = {
 		name = "Secret",
 		weight = 1,
 		color = Color3.fromRGB(230, 40, 60),
 		statMultiplier = 9,
-		income = 2000,
-		mogRate = 1000,
+		income = 120,
+		mogRate = 60,
 	},
 }
 

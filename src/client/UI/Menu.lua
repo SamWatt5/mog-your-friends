@@ -16,6 +16,8 @@ local Menu = {}
 local badges: { [string]: TextLabel } = {}
 
 -- entries: { { panel = "Capsules", icon = "💊", label = "Capsules", color = Color3 } }
+-- An entry may instead give { name = "X", onClick = fn } for a tile that
+-- does something other than open a panel (e.g. the Hide/Menu toggle).
 -- Uses the uploaded menu art for that panel when it exists (Art.get("menu", panel)).
 function Menu.init(screenGui: ScreenGui, entries)
 	-- Size/position/scale/column count are set by Layout (1 column on tall
@@ -39,20 +41,24 @@ function Menu.init(screenGui: ScreenGui, entries)
 
 	for order, entry in entries do
 		local button = Kit.button({
-			Name = entry.panel,
+			Name = entry.panel or entry.name,
 			Size = UDim2.fromOffset(82, 82),
 			LayoutOrder = order,
 			Text = "",
 			Parent = column,
 		}, UITheme.Tags.ToggleButton, function()
-			Panels.toggle(entry.panel)
+			if entry.onClick then
+				entry.onClick()
+			else
+				Panels.toggle(entry.panel)
+			end
 		end)
 		-- Glossy magenta tile art; flat fallback keeps the colored outline.
 		if not Kit.skin(button, "sideButton") then
 			Kit.stroke(button, entry.color, 2.5, 0.1)
 		end
 		-- Uploaded menu art first, else the emoji's sticker, else the emoji.
-		local art = Art.get("menu", entry.panel) or Art.emoji(entry.icon)
+		local art = (entry.panel and Art.get("menu", entry.panel)) or Art.emoji(entry.icon)
 		local icon = Kit.icon({
 			Size = UDim2.fromOffset(58, 58),
 			AnchorPoint = Vector2.new(0.5, 0),
@@ -80,7 +86,9 @@ function Menu.init(screenGui: ScreenGui, entries)
 		})
 		Kit.new("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8, Parent = caption })
 		Kit.textStroke(caption, 2.5)
-		badges[entry.panel] = Kit.badge(button)
+		if entry.panel then
+			badges[entry.panel] = Kit.badge(button)
+		end
 	end
 end
 

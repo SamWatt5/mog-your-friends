@@ -163,8 +163,10 @@ function Layout.compute(
 	local sideCount = counts and counts.side or 4
 	local taskCount = counts and counts.tasks or 5
 
-	-- Global scale: 1 at >= 480px tall and >= 900px wide, down to 0.55.
-	local s = math.clamp(math.min(H / 480, W / 900), 0.55, 1)
+	-- Global scale: 1 at >= 560px tall and >= 1050px wide, down to 0.5.
+	-- A landscape phone (~380px tall) lands near 0.68: menu tiles ~56px and
+	-- task cards ~65px, still above the 44px touch floor.
+	local s = math.clamp(math.min(H / 560, W / 1050), 0.5, 1)
 	local compact = H < Layout.COMPACT_HEIGHT
 
 	-- Taskbar (bottom centre) height first: the columns may need to stop above it.

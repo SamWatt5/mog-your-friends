@@ -39,13 +39,17 @@ local playerGui = localPlayer:WaitForChild("PlayerGui")
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "RhythmBattleUI"
 screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 20 -- above MogUI: the battle owns the screen while it runs
 screenGui.Parent = playerGui
 UITheme.apply(screenGui)
 
 local highway = Instance.new("Frame")
 highway.Name = "NoteHighway"
-highway.Size = UDim2.new(0, 140, 0, 480)
-highway.Position = UDim2.new(0.5, -70, 0.18, 0)
+-- Scale height so it fits any screen (phones in landscape are ~380px tall):
+-- 62% of the screen, starting 12% down, puts the hit-line well above the
+-- bottom controls. Capped at the original 480px on big screens.
+highway.Size = UDim2.new(0, 140, 0.62, 0)
+highway.Position = UDim2.new(0.5, -70, 0.12, 0)
 highway.BackgroundColor3 = UITheme.Colors.Background
 highway.BackgroundTransparency = 0.2
 highway.ClipsDescendants = true
@@ -65,15 +69,79 @@ hitLine.Parent = highway
 
 local resultBanner = Instance.new("TextLabel")
 resultBanner.Name = "RhythmResultBanner"
-resultBanner.Size = UDim2.new(0, 500, 0, 60)
-resultBanner.Position = UDim2.new(0.5, -250, 0.18, 0)
+resultBanner.Size = UDim2.new(0.9, 0, 0, 60)
+resultBanner.AnchorPoint = Vector2.new(0.5, 0)
+resultBanner.Position = UDim2.new(0.5, 0, 0.18, 0)
 resultBanner.Font = Enum.Font.GothamBold
 resultBanner.TextSize = 22
+resultBanner.TextScaled = true
 resultBanner.TextColor3 = UITheme.Colors.TextPrimary
 resultBanner.Visible = false
 resultBanner.ZIndex = 100
 resultBanner.Parent = screenGui
 UITheme.tag(resultBanner, UITheme.Tags.Panel)
+
+do
+	local cap = Instance.new("UISizeConstraint")
+	cap.MaxSize = Vector2.new(140, 480)
+	cap.Parent = highway
+	local bannerCap = Instance.new("UISizeConstraint")
+	bannerCap.MaxSize = Vector2.new(500, 60)
+	bannerCap.Parent = resultBanner
+	local bannerText = Instance.new("UITextSizeConstraint")
+	bannerText.MaxTextSize = 22
+	bannerText.Parent = resultBanner
+end
+
+-- Full-screen invisible catcher while the battle runs: taps anywhere count
+-- as a hit (via InputBegan below) and can't fall through to the hotbar or
+-- menus underneath.
+local tapCatcher = Instance.new("TextButton")
+tapCatcher.Name = "TapCatcher"
+tapCatcher.Size = UDim2.fromScale(1, 1)
+tapCatcher.BackgroundTransparency = 1
+tapCatcher.Text = ""
+tapCatcher.AutoButtonColor = false
+tapCatcher.Selectable = false
+tapCatcher.Visible = false
+tapCatcher.ZIndex = 80
+tapCatcher.Parent = screenGui
+
+local tapHint = Instance.new("TextLabel")
+tapHint.Name = "TapHint"
+tapHint.Size = UDim2.new(0, 140, 0.08, 0)
+tapHint.AnchorPoint = Vector2.new(0.5, 0)
+tapHint.Position = UDim2.new(0.5, 0, 0.75, 4)
+tapHint.BackgroundTransparency = 1
+tapHint.Font = Enum.Font.GothamBlack
+tapHint.TextScaled = true
+tapHint.TextColor3 = Color3.fromRGB(255, 255, 255)
+tapHint.TextStrokeTransparency = 0.3
+tapHint.Visible = false
+tapHint.ZIndex = 93
+tapHint.Parent = screenGui
+
+-- Hide the HUD's bottom hotbar + side menus while battling (restored after).
+local function setBattleMode(on: boolean)
+	tapHint.Text = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then "TAP ON THE LINE!" else "PRESS ANY KEY ON THE LINE!"
+	tapCatcher.Visible = on
+	tapHint.Visible = on
+	local hud = playerGui:FindFirstChild("MogUI")
+	if hud then
+		for _, name in { "TaskBar", "Menu", "SideMenu" } do
+			local node = hud:FindFirstChild(name)
+			if node and node:IsA("GuiObject") then
+				if on then
+					node:SetAttribute("BattleWasVisible", node.Visible)
+					node.Visible = false
+				elseif node:GetAttribute("BattleWasVisible") ~= nil then
+					node.Visible = node:GetAttribute("BattleWasVisible")
+					node:SetAttribute("BattleWasVisible", nil)
+				end
+			end
+		end
+	end
+end
 
 local currentChart: { number }? = nil
 local goClock: number? = nil
@@ -150,6 +218,7 @@ end)
 rhythmGoRemote.OnClientEvent:Connect(function()
 	goClock = os.clock()
 	highway.Visible = true
+	setBattleMode(true)
 
 	for _, note in noteVisuals do
 		local spawnDelay = note.chartTime - NOTE_TRAVEL_TIME
@@ -197,6 +266,7 @@ rhythmGoRemote.OnClientEvent:Connect(function()
 			inputConnection = nil
 		end
 		highway.Visible = false
+		setBattleMode(false)
 	end)
 end)
 

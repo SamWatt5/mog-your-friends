@@ -23,6 +23,7 @@ local HUD = require(script.HUD)
 local TaskBar = require(script.TaskBar)
 local GradeJuice = require(script.GradeJuice)
 local GoalTracker = require(script.GoalTracker)
+local MenuToggle = require(script.MenuToggle)
 local HatchReveal = require(script.HatchReveal)
 local CapsulePanel = require(script.CapsulePanel)
 local InventoryPanel = require(script.InventoryPanel)
@@ -88,6 +89,7 @@ function UI.init()
 		{ panel = PetPanel.NAME, icon = "🐾", label = "Pets", color = UITheme.Colors.Success },
 		{ panel = ShopPanel.NAME, icon = "$", label = "Shop", color = UITheme.Colors.Gold },
 		{ panel = LeaderboardPanel.NAME, icon = "🏆", label = "Top", color = UITheme.Colors.TextPrimary },
+		{ name = MenuToggle.NAME, icon = "👁️", label = "Hide", color = UITheme.Colors.TextPrimary, onClick = MenuToggle.toggle },
 	})
 	RewardsPanel.onClaimableChanged(function(claimable)
 		Menu.setBadge(RewardsPanel.NAME, claimable)
@@ -106,6 +108,7 @@ function UI.init()
 	-- Last: sizes/positions every always-on piece for this screen (phones,
 	-- tablets, PC) and re-runs on rotation/resize. See UI/Layout.lua.
 	Layout.init(screenGui)
+	MenuToggle.init(screenGui)
 	GoalTracker.init(screenGui)
 end
 

@@ -229,9 +229,23 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		if hud and not hud.Enabled then
 			return
 		end
-		if busy or Minigames.isActive() or os.clock() < readyAt then
+		-- The previous game is still on its result screen: wait it out (briefly)
+		-- instead of refusing, so quick back-to-back starts just work.
+		if busy or Minigames.isActive() then
+			local waitUntil = os.clock() + 3
+			while (busy or Minigames.isActive()) and os.clock() < waitUntil do
+				task.wait(0.05)
+			end
+			if busy or Minigames.isActive() then
+				Sound.play("error")
+				Effects.toast("Finish your current game first!", "error")
+				return
+			end
+		end
+		if os.clock() < readyAt then
 			Sound.play("error")
 			Kit.pop(card, 0.92)
+			Effects.toast(("%s is recharging - ready in %ds"):format(def.name, math.ceil(readyAt - os.clock())), "error")
 			return
 		end
 		busy = true
@@ -249,6 +263,9 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 			busy = false
 			if reply.reason == "cooldown" and reply.remaining and reply.remaining > 0 then
 				startCooldown(reply.remaining)
+				Effects.toast(("%s is recharging - ready in %ds"):format(def.name, math.ceil(reply.remaining)), "error")
+			elseif reply.reason == "loading" then
+				Effects.toast("Still loading your data - try again in a sec", "error")
 			elseif reply.reason == "wrongzone" then
 				Effects.toast("Do this task in its own area!", "error")
 			end

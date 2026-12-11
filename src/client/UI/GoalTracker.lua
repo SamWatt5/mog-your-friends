@@ -266,6 +266,25 @@ function GoalTracker.init(screenGui: ScreenGui)
 		end
 	end)
 
+	-- ✕ hanging off the right edge: hides NEXT (and its beam) for this session.
+	local dismissed = false
+	local refreshRef: (() -> ())? = nil
+	Kit.button({
+		Name = "Dismiss",
+		Size = UDim2.fromOffset(Layout.TOUCH_MIN, Layout.TOUCH_MIN),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(1, 6, 0.5, 0),
+		Text = "X",
+		TextSize = 20,
+		Parent = root,
+	}, UITheme.Tags.DangerButton, function()
+		dismissed = true
+		clearBeam()
+		if refreshRef then
+			refreshRef()
+		end
+	end)
+
 	local progressLabel = Kit.label({
 		Name = "Progress",
 		Size = UDim2.new(1, -20, 0, 18),
@@ -307,7 +326,7 @@ function GoalTracker.init(screenGui: ScreenGui)
 	local lastText = ""
 	local function refresh()
 		local minigameOpen = Minigames.isActive and Minigames.isActive()
-		root.Visible = not tutorialActive and not minigameOpen and not Panels.anyOpen()
+		root.Visible = not dismissed and not tutorialActive and not minigameOpen and not Panels.anyOpen()
 		if not root.Visible then
 			return
 		end
@@ -390,6 +409,7 @@ function GoalTracker.init(screenGui: ScreenGui)
 		questClaimable = claimable
 		refresh()
 	end)
+	refreshRef = refresh
 	Net.get("TutorialState").OnClientEvent:Connect(function(s)
 		tutorialActive = type(s) == "table" and type(s.step) == "number" and s.step >= 1 and type(s.stepId) == "string" and s.stepId ~= "done"
 		refresh()

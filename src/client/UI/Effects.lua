@@ -510,6 +510,7 @@ function Effects.init(gui: ScreenGui)
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -112, 0, 96),
 		BackgroundTransparency = 1,
+		ZIndex = 60, -- above the HUD pieces (NEXT bar, menus); below the minigame overlay
 		Parent = screenGui,
 	})
 	Kit.list(toastStack, 6)

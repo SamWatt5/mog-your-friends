@@ -24,7 +24,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		value = 0.5,
 		durationSeconds = 600,
 		cloutCost = 5000,
-		robuxProductId = 0,
+		robuxProductId = 3743081670,
 	},
 	luck_boost = {
 		id = "luck_boost",
@@ -33,7 +33,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		value = 0.3,
 		durationSeconds = 600,
 		cloutCost = 8000,
-		robuxProductId = 0,
+		robuxProductId = 3743081672,
 	},
 	battle_boost = {
 		id = "battle_boost",
@@ -42,7 +42,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		value = 0.05,
 		durationSeconds = 600,
 		cloutCost = 3000,
-		robuxProductId = 0,
+		robuxProductId = 3743081718,
 	},
 	decay_shield = {
 		id = "decay_shield",
@@ -51,7 +51,7 @@ local BoostConfig: { [string]: BoostDef } = {
 		value = 1,
 		durationSeconds = 300,
 		cloutCost = 2000,
-		robuxProductId = 0,
+		robuxProductId = 3743081722,
 	},
 }
 

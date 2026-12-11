@@ -49,7 +49,12 @@ end
 for _, pack in CloutPackConfig do
 	if pack.robuxProductId ~= 0 then
 		ReceiptService.registerHandler(pack.robuxProductId, function(player)
-			CurrencyService.addClout(player, pack.cloutAmount)
+			-- Required here, not at the top: IncomeService pulls in
+			-- BoostService, which needs CurrencyService (require cycle).
+			local IncomeService = require(script.Parent.Parent.Farming.IncomeService)
+			local data = PlayerDataStore.get(player)
+			local amount = if data then IncomeService.scaledClout(data, pack.cloutAmount, pack.incomeSeconds) else pack.cloutAmount
+			CurrencyService.addClout(player, amount)
 		end)
 	end
 end

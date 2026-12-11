@@ -126,7 +126,7 @@ function ShopPanel.init(_screenGui: ScreenGui)
 		Kit.label({
 			Size = UDim2.new(1, -180, 1, 0),
 			Position = UDim2.fromOffset(56, 0),
-			Text = ("%s  ·  +%s Clout"):format(pack.name, Format.abbreviate(pack.cloutAmount)),
+			Text = ("%s  ·  %s of income"):format(pack.name, Format.duration(pack.incomeSeconds)),
 			TextSize = 18,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Parent = row,

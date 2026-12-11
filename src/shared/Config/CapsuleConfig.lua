@@ -60,7 +60,7 @@ CapsuleConfig.list = {
 	{
 		id = "Premium",
 		name = "Premium Capsule",
-		robuxProductId = 0,
+		robuxProductId = 3743081724,
 		weights = { Rare = 500, Epic = 350, Mythic = 120, Secret = 15 },
 		pityFloor = "Mythic",
 		pityThreshold = 20,

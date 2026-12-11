@@ -50,6 +50,7 @@ local cooldownEnds: { [string]: number } = {} -- survives card rebuilds
 
 local cards: { [string]: TextButton } = {}
 local triggers: { [string]: () -> () } = {}
+local cooldownStarters: { [string]: (seconds: number) -> () } = {}
 local busy = false -- a StartTask round-trip or minigame is in progress
 
 -- Streak pill state
@@ -279,6 +280,7 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 
 	card.Activated:Connect(activate)
 	triggers[taskId] = activate
+	cooldownStarters[taskId] = startCooldown
 	cards[taskId] = card
 
 	-- Rebuilt after an area swap: resume a cooldown that's still running.
@@ -399,6 +401,13 @@ function TaskBar.init(screenGui: ScreenGui)
 	taskCompletedRemote.OnClientEvent:Connect(
 		function(taskId: string, mogGain: number, cloutGain: number, gradeId: string?, newStreak: number?)
 			local card = cards[taskId]
+			-- Completed without the player's minigame (Auto-Grind): show the
+			-- cooldown on the card too, so a tap doesn't look like it did nothing.
+			local def = TaskConfig.get(taskId)
+			local starter = cooldownStarters[taskId]
+			if def and starter and (cooldownEnds[taskId] or 0) < os.clock() + 1 then
+				starter(def.cooldownSeconds)
+			end
 			if card then
 				Sound.play("coin")
 				Effects.rewardBurst(card, cloutGain, mogGain)

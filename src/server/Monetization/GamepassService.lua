@@ -261,6 +261,11 @@ local function autoGrind(player: Player)
 		return
 	end
 	local MogScoreService = lazy("MogScore", "MogScoreService")
+	-- "Grind while AFK": wait until the player has stopped tapping tasks,
+	-- otherwise every task is already on cooldown when they try to play.
+	if MogScoreService.getIdleSeconds and MogScoreService.getIdleSeconds(player) < GamepassConfig.AUTO_GRIND_IDLE_SECONDS then
+		return
+	end
 	-- Don't steal the task the player is playing right now (optional getter).
 	local busyTaskId = if MogScoreService.getSessionTaskId then MogScoreService.getSessionTaskId(player) else nil
 	-- Grind the tasks of the area the player is standing in.

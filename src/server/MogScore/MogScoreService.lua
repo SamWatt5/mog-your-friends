@@ -95,6 +95,22 @@ function MogScoreService.getSessionTaskId(player: Player): string?
 	local session = sessions[player]
 	return session and session.taskId
 end
+
+-- When the player last tapped a task themselves (any StartTask, even one
+-- refused for cooldown), or joined. Auto-Grind waits until they've been
+-- idle for a while, so it never takes tasks out from under someone playing.
+local lastManualAt: { [Player]: number } = {}
+
+function MogScoreService.getIdleSeconds(player: Player): number
+	return os.clock() - (lastManualAt[player] or 0)
+end
+
+Players.PlayerAdded:Connect(function(player)
+	lastManualAt[player] = os.clock()
+end)
+for _, player in Players:GetPlayers() do
+	lastManualAt[player] = lastManualAt[player] or os.clock()
+end
 local streaks: { [Player]: StreakState } = {}
 
 local function getStreakState(player: Player): StreakState
@@ -194,6 +210,7 @@ function MogScoreService.setStreak(player: Player, streak: number)
 end
 
 startTaskRemote.OnServerEvent:Connect(function(player, taskId)
+	lastManualAt[player] = os.clock()
 	local def = TaskConfig.get(taskId)
 	if not def then
 		return
@@ -250,6 +267,7 @@ end)
 Players.PlayerRemoving:Connect(function(player)
 	sessions[player] = nil
 	streaks[player] = nil
+	lastManualAt[player] = nil
 end)
 
 function MogScoreService.getMogScore(player: Player): number

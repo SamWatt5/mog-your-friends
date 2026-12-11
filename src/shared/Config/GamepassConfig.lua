@@ -15,6 +15,7 @@ export type PassDef = {
 local GamepassConfig = {}
 
 GamepassConfig.AUTO_GRIND_SECONDS = 12 -- Auto-Grind completes one task this often
+GamepassConfig.AUTO_GRIND_IDLE_SECONDS = 60 -- ...but only after the player has tapped no task for this long
 GamepassConfig.DOUBLE_CLOUT_MULTIPLIER = 2
 GamepassConfig.VIP_BONUS = 0.10 -- +10% Clout, Mog and luck
 GamepassConfig.LUCKY_BONUS = 0.25 -- +25% luck (same units as gachaLuck)

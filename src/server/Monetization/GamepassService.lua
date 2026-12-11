@@ -45,6 +45,11 @@ local changedCallbacks: { (Player) -> () } = {}
 local devOverrides: { [Player]: { [string]: boolean } } = {}
 local autoCompleted: { [Player]: { [string]: number } } = {} -- Auto-Grind's own completions (taskId -> os.time)
 
+-- Real pass ids are positive integers; 0 (or anything else) = not created yet.
+local function isLive(pass): boolean
+	return type(pass.id) == "number" and pass.id > 0
+end
+
 local function lazy(folder: string, name: string): any
 	return require(script.Parent.Parent:WaitForChild(folder):WaitForChild(name) :: ModuleScript)
 end
@@ -113,7 +118,7 @@ local function checkOwnership(player: Player)
 	end
 	local failed = false
 	for _, pass in GamepassConfig.list do
-		if pass.id ~= 0 and not set[pass.key] then
+		if isLive(pass) and not set[pass.key] then
 			local ok, result = pcall(function()
 				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.id)
 			end)
@@ -147,12 +152,12 @@ function GamepassService.devSet(player: Player, key: string, on: boolean?)
 end
 
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
-	if not purchased then
+	if not purchased or type(passId) ~= "number" or passId <= 0 then
 		return
 	end
 	local pass = GamepassConfig.byId[passId]
 	local set = owned[player]
-	if not pass or not set then
+	if not pass or not isLive(pass) or not set then
 		return
 	end
 	set[pass.key] = true
@@ -166,7 +171,7 @@ promptRemote.OnServerEvent:Connect(function(player, key)
 	if not pass then
 		return
 	end
-	if pass.id == 0 then
+	if not isLive(pass) then
 		AnnouncementService.notify(player, "Coming soon!", "info")
 		return
 	end
@@ -174,7 +179,10 @@ promptRemote.OnServerEvent:Connect(function(player, key)
 		AnnouncementService.notify(player, "You already own " .. pass.name .. "!", "info")
 		return
 	end
-	MarketplaceService:PromptGamePassPurchase(player, pass.id)
+	local ok, err = pcall(MarketplaceService.PromptGamePassPurchase, MarketplaceService, player, pass.id)
+	if not ok then
+		warn("[GamepassService] prompt failed:", err)
+	end
 end)
 
 autoGrindRemote.OnServerEvent:Connect(function(player, enabled)
@@ -206,7 +214,7 @@ end)
 -- Prices for the panel (one lookup per pass per server).
 task.spawn(function()
 	for _, pass in GamepassConfig.list do
-		if pass.id ~= 0 then
+		if isLive(pass) then
 			local ok, info = pcall(function()
 				return MarketplaceService:GetProductInfoAsync(pass.id, Enum.InfoType.GamePass)
 			end)

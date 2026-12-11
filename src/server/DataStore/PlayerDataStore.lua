@@ -1,14 +1,35 @@
--- Thin wrapper around DataStoreService: load-on-join, autosave loop, save-on-leave.
--- Keeps retry/pcall noise out of the gameplay services.
+-- Player data: load-on-join, autosave loop, save-on-leave, BindToClose.
+-- The DataStore logic (session locking, retries, budget, Studio fallback)
+-- lives in SessionStore; this module wires it to Players and keeps the
+-- public API the gameplay services use:
+--   PlayerDataStore.get(player)            -> data table or nil (not loaded)
+--   PlayerDataStore.onLoaded(cb(player, data))
+--   PlayerDataStore.waitForData(player, timeout?) -> data or nil
+--   PlayerDataStore.save(player)           -> fire-and-forget autosave style
+--   PlayerDataStore.saveNow(player)        -> boolean, true once persisted
+--                                             (or the Studio offline session)
+--   PlayerDataStore.release(player)        -> final save + unlock
+--
+-- Safety rules (see SessionStore header for details):
+--   * If loading fails on a live server the player is kicked with a
+--     friendly message; defaults are never saved over real data.
+--   * Session lock in the record (_lock) stops two servers clobbering each
+--     other on teleport/rejoin; a server that lost the lock kicks its copy.
+--   * Key = "Player_<UserId>", UserId passed as the RTBF userIds tag.
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local SessionStore = require(script.Parent.SessionStore)
 
 local STORE_NAME = "MogYourFriends_PlayerData_v1"
-local AUTOSAVE_INTERVAL = 120 -- seconds
-local MAX_RETRIES = 3
+local AUTOSAVE_INTERVAL = 90 -- seconds per full pass, staggered across players
+local SHUTDOWN_BUDGET = 25 -- BindToClose gets 30 s total
 
-local store = DataStoreService:GetDataStore(STORE_NAME)
+local LOAD_FAILED_MESSAGE = "We couldn't load your save right now (Roblox data servers are busy). "
+	.. "Your progress is safe - please rejoin in a minute!"
+local SESSION_LOST_MESSAGE = "Your save was opened in another server. Please rejoin!"
 
 local PlayerDataStore = {}
 
@@ -44,65 +65,67 @@ local DEFAULT_DATA = {
 	petIndex = {}, -- [petId] = true, pets ever discovered
 }
 
-local cache: { [number]: typeof(DEFAULT_DATA) } = {}
 local loadedCallbacks: { (Player, typeof(DEFAULT_DATA)) -> () } = {}
 
-local function deepCopy(tbl)
-	local copy = {}
-	for k, v in pairs(tbl) do
-		copy[k] = (type(v) == "table") and deepCopy(v) or v
+local isStudio = RunService:IsStudio()
+
+local storeOk, storeOrErr = pcall(function()
+	return DataStoreService:GetDataStore(STORE_NAME)
+end)
+
+local sessions = SessionStore.new({
+	store = if storeOk then storeOrErr else nil,
+	defaults = DEFAULT_DATA,
+	jobId = if game.JobId ~= "" then game.JobId else "studio",
+	isStudio = isStudio,
+	keyPrefix = "Player_",
+	-- Studio: a stale lock from a crashed playtest shouldn't stall testing.
+	lockWaitAttempts = if isStudio then 2 else 6,
+	getBudget = function(requestType)
+		return DataStoreService:GetRequestBudgetForRequestType(requestType)
+	end,
+})
+if not storeOk then
+	if isStudio then
+		sessions:_warnOffline(storeOrErr)
+	else
+		warn("[PlayerDataStore] GetDataStore failed:", storeOrErr)
 	end
-	return copy
 end
 
--- Older saves predate newer fields; fill anything missing from defaults
--- so services never have to nil-check a field that's in DEFAULT_DATA.
-local function reconcile(data)
-	for key, value in pairs(DEFAULT_DATA) do
-		if data[key] == nil then
-			data[key] = (type(value) == "table") and deepCopy(value) or value
-		end
-	end
-	return data
+local UPDATE = Enum.DataStoreRequestType.UpdateAsync
+
+local function isHere(player: Player): boolean
+	return player.Parent == Players
 end
 
-local function attempt(fn)
-	for i = 1, MAX_RETRIES do
-		local ok, result = pcall(fn)
-		if ok then
-			return true, result
-		end
-		task.wait(1 * i)
+local function kick(player: Player, message: string)
+	if isHere(player) then
+		player:Kick(message)
 	end
-	return false, nil
-end
-
-local function keyFor(player: Player): string
-	return "Player_" .. player.UserId
 end
 
 function PlayerDataStore.load(player: Player)
-	local ok, data = attempt(function()
-		return store:GetAsync(keyFor(player))
-	end)
+	local data, status = sessions:load(player.UserId, function()
+		return isHere(player)
+	end, UPDATE)
 
-	if ok and type(data) == "table" then
-		cache[player.UserId] = reconcile(data)
-	else
-		cache[player.UserId] = deepCopy(DEFAULT_DATA)
+	if not data then
+		if status == "failed" then
+			kick(player, LOAD_FAILED_MESSAGE)
+		end
+		return nil
 	end
-
-	-- The player may have left while GetAsync was yielding.
-	if player.Parent ~= Players then
-		cache[player.UserId] = nil
+	-- The player may have left while we were yielding.
+	if not isHere(player) then
+		task.spawn(sessions.release, sessions, player.UserId, UPDATE)
 		return nil
 	end
 
-	local loaded = cache[player.UserId]
 	for _, callback in loadedCallbacks do
-		task.spawn(callback, player, loaded)
+		task.spawn(callback, player, data)
 	end
-	return loaded
+	return data
 end
 
 -- Runs callback once per player as soon as their data is loaded --
@@ -111,7 +134,7 @@ end
 function PlayerDataStore.onLoaded(callback: (Player, typeof(DEFAULT_DATA)) -> ())
 	table.insert(loadedCallbacks, callback)
 	for _, player in Players:GetPlayers() do
-		local data = cache[player.UserId]
+		local data = sessions:get(player.UserId)
 		if data then
 			task.spawn(callback, player, data)
 		end
@@ -119,24 +142,43 @@ function PlayerDataStore.onLoaded(callback: (Player, typeof(DEFAULT_DATA)) -> ()
 end
 
 function PlayerDataStore.get(player: Player)
-	return cache[player.UserId]
+	return sessions:get(player.UserId)
+end
+
+-- Yields until the player's data is loaded, they leave, or timeout.
+function PlayerDataStore.waitForData(player: Player, timeout: number?)
+	local deadline = os.clock() + (timeout or 15)
+	while isHere(player) and os.clock() < deadline do
+		local data = sessions:get(player.UserId)
+		if data then
+			return data
+		end
+		task.wait(0.25)
+	end
+	return sessions:get(player.UserId)
+end
+
+-- True if saves are disabled this server (Studio without API access).
+function PlayerDataStore.isOffline(): boolean
+	return sessions:isOffline()
+end
+
+-- Saves now and reports whether the data is persisted. Kicks the player if
+-- another server has taken over their save.
+function PlayerDataStore.saveNow(player: Player): boolean
+	local ok, status = sessions:save(player.UserId, false, UPDATE)
+	if status == "lost" then
+		kick(player, SESSION_LOST_MESSAGE)
+	end
+	return ok
 end
 
 function PlayerDataStore.save(player: Player)
-	local data = cache[player.UserId]
-	if not data then
-		return
-	end
-
-	data.lastOnline = os.time()
-	attempt(function()
-		store:SetAsync(keyFor(player), data, { player.UserId })
-	end)
+	PlayerDataStore.saveNow(player)
 end
 
 function PlayerDataStore.release(player: Player)
-	PlayerDataStore.save(player)
-	cache[player.UserId] = nil
+	sessions:release(player.UserId, UPDATE)
 end
 
 Players.PlayerAdded:Connect(function(player)
@@ -151,23 +193,54 @@ for _, player in Players:GetPlayers() do
 end
 
 Players.PlayerRemoving:Connect(function(player)
-	PlayerDataStore.release(player)
+	-- Deferred so other services' PlayerRemoving handlers finish their last
+	-- writes into the data table before it's snapshotted.
+	task.defer(PlayerDataStore.release, player)
 end)
 
+-- Autosave: one pass every AUTOSAVE_INTERVAL, spread evenly across players
+-- so requests don't burst against the per-minute budget.
 task.spawn(function()
 	while true do
-		task.wait(AUTOSAVE_INTERVAL)
-		for _, player in Players:GetPlayers() do
-			PlayerDataStore.save(player)
+		local players = Players:GetPlayers()
+		if #players == 0 then
+			task.wait(AUTOSAVE_INTERVAL)
+		else
+			local gap = AUTOSAVE_INTERVAL / #players
+			for _, player in players do
+				task.wait(gap)
+				if isHere(player) and sessions:get(player.UserId) then
+					task.spawn(PlayerDataStore.saveNow, player)
+				end
+			end
 		end
 	end
 end)
 
-game:BindToClose(function()
-	for _, player in Players:GetPlayers() do
-		task.spawn(PlayerDataStore.save, player)
+-- Shutdown: release every session in parallel and wait (bounded) for all
+-- of them, including leave-saves already in flight from PlayerRemoving.
+function PlayerDataStore.shutdown()
+	local pending = 0
+	for _, userId in sessions:userIds() do
+		pending += 1
+		task.spawn(function()
+			pcall(sessions.release, sessions, userId, UPDATE)
+			pending -= 1
+		end)
 	end
-	task.wait(3)
-end)
+	local deadline = os.clock() + SHUTDOWN_BUDGET
+	while (pending > 0 or next(sessions.releasing) ~= nil) and os.clock() < deadline do
+		task.wait(0.1)
+	end
+end
+
+game:BindToClose(PlayerDataStore.shutdown)
+
+-- For tests: build an isolated SessionStore with the same defaults.
+function PlayerDataStore._newSessionStore(options)
+	options.defaults = options.defaults or DEFAULT_DATA
+	return SessionStore.new(options)
+end
+PlayerDataStore.DEFAULT_DATA = DEFAULT_DATA
 
 return PlayerDataStore

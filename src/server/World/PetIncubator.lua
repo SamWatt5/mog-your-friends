@@ -282,6 +282,7 @@ function PetIncubator.build(): Model
 	prompt.Parent = body
 
 	model.PrimaryPart = body
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- prompt + nest stream in together
 	ZFight.fix(model) -- nest/glow layers share faces
 	model.Parent = workspace
 	task.spawn(placeDisplayPets, model, center)

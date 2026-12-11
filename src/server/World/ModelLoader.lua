@@ -118,6 +118,15 @@ end
 
 local function hide(p: Instance?)
 	if p and p:IsA("BasePart") then
+		-- WorldKit.blob parents its other voxel pieces under the main part:
+		-- hide those too.
+		for _, d in p:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Transparency = 1
+				d.CanCollide = false
+				d.CastShadow = false
+			end
+		end
 		p.Transparency = 1
 		p.CanCollide = false
 		p.CastShadow = false

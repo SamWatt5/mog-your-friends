@@ -40,6 +40,83 @@ function WorldKit.decor(props: { [string]: any }): BasePart
 	return WorldKit.part(props)
 end
 
+-- Tags whose parts client code looks up; their models stream as one piece.
+local STREAM_WHOLE_TAGS = { "ZoneBarrier", "WorldLeaderboard" }
+
+local function hasInteraction(p: Instance): boolean
+	return p:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil
+		or p:FindFirstChildWhichIsA("ClickDetector", true) ~= nil
+		or p:FindFirstChildWhichIsA("DragDetector", true) ~= nil
+		or p:FindFirstChildWhichIsA("GuiBase", true) ~= nil
+end
+
+local function wantsAtomic(model: Model): boolean
+	if model:FindFirstChildWhichIsA("ProximityPrompt", true) then
+		return true
+	end
+	for _, tag in STREAM_WHOLE_TAGS do
+		for _, d in model:GetDescendants() do
+			if CollectionService:HasTag(d, tag) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Perf pass over a finished build (looks and gameplay unchanged):
+--   * anchored parts get CanTouch = false (nothing in the game listens to
+--     Touched on world parts; Seats / SpawnLocations keep it)
+--   * non-collidable visible decor gets CanQuery = false, so raycasts and
+--     spatial queries skip leaves/glows/trims. Parts holding a prompt,
+--     detector or GUI, and tagged parts (Floating, ...), keep CanQuery.
+--     (Prompts here all have RequiresLineOfSight = false; ZoneService
+--     detects zones by position, not by queries.)
+--   * interactive models (stations, pads, gates, boards) directly under
+--     `root` or one folder below stream Atomic: a prompt never arrives
+--     without the rest of its station.
+-- Returns (parts changed, models made Atomic).
+function WorldKit.tidy(root: Instance): (number, number)
+	local changed = 0
+	for _, d in root:GetDescendants() do
+		if d:IsA("BasePart") then
+			local touched = false
+			if d.CanTouch and d.Anchored and not d:IsA("Seat") and not d:IsA("VehicleSeat") and not d:IsA("SpawnLocation") then
+				d.CanTouch = false
+				touched = true
+			end
+			if
+				d.CanQuery
+				and not d.CanCollide
+				and not d:IsA("Seat")
+				and #CollectionService:GetTags(d) == 0
+				and not hasInteraction(d)
+			then
+				d.CanQuery = false
+				touched = true
+			end
+			if touched then
+				changed += 1
+			end
+		end
+	end
+	local atomic = 0
+	local function visit(container: Instance)
+		for _, child in container:GetChildren() do
+			if child:IsA("Model") then
+				if child.ModelStreamingMode == Enum.ModelStreamingMode.Default and wantsAtomic(child) then
+					child.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+					atomic += 1
+				end
+			elseif child:IsA("Folder") and container == root then
+				visit(child)
+			end
+		end
+	end
+	visit(root)
+	return changed, atomic
+end
+
 -- Cell size for a stepped voxel circle of this radius.
 local function discUnit(radius: number): number
 	if radius <= 3 then

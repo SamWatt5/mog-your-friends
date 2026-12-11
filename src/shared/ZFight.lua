@@ -140,12 +140,29 @@ local function pass(root: Instance, nudge: number?): number
 
 	for _, list in merged do
 		if #list > 1 then
+			-- Sort-and-sweep along one in-plane axis: faces whose extents along
+			-- it don't overlap can't overlap at all, so a voxel map's thousands
+			-- of same-height faces aren't compared all-pairs.
+			local n0 = list[1].n
+			local t = n0:Cross(if math.abs(n0.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis).Unit
+			local lo: { [Face]: number } = {}
+			local hi: { [Face]: number } = {}
+			for _, f in list do
+				local c, r = project(f, t)
+				lo[f], hi[f] = c - r, c + r
+			end
+			table.sort(list, function(x, y)
+				return lo[x] < lo[y]
+			end)
 			-- Overlap graph within this plane.
 			local adjacent: { [Face]: { Face } } = {}
 			for i = 1, #list - 1 do
 				local a = list[i]
 				for j = i + 1, #list do
 					local b = list[j]
+					if lo[b] > hi[a] - MIN_OVERLAP then
+						break
+					end
 					if
 						a.part ~= b.part
 						and math.abs(a.d - b.d) < PLANE_EPSILON

@@ -179,9 +179,12 @@ local function buildHubTerrain()
 
 	-- Fountain pond: limestone rim, water a little below the lawn.
 	WorldKit.column(M.Limestone, POND_CENTER, 20, -8, 1.4)
-	WorldKit.column(M.Slate, POND_CENTER, 17, -12, -4) -- dark bed so the water reads
-	WorldKit.column(M.Air, POND_CENTER, 16.5, 0, 6)
-	WorldKit.column(M.Water, POND_CENTER, 16.5, -4, 0)
+	-- Same radius for bed, air and water: the bed's surfaceFill clears the
+	-- [-4, 0) layer, so a wider bed left a floating rim ring over a gap.
+	local POND_R = 16.5
+	WorldKit.column(M.Slate, POND_CENTER, POND_R, -12, -4) -- dark bed so the water reads
+	WorldKit.column(M.Air, POND_CENTER, POND_R, 0, 6)
+	WorldKit.column(M.Water, POND_CENTER, POND_R, -4, 0)
 end
 
 local function buildGround(world: Folder)
@@ -722,6 +725,7 @@ function WorldBuilder.build()
 		existing:Destroy()
 	end
 	ZoneService.reset()
+	local t0 = os.clock()
 	local world = Instance.new("Folder")
 	world.Name = "World"
 
@@ -744,6 +748,7 @@ function WorldBuilder.build()
 	buildHubDecor(world)
 
 	world.Parent = workspace
+	local tHub = os.clock()
 
 	-- Swap placeholders for the ForgeGUI props (async; keeps primitives on failure).
 	ModelLoader.load(world)
@@ -761,6 +766,8 @@ function WorldBuilder.build()
 		end
 	end
 
+	local tZones = os.clock()
+
 	-- Coplanar overlapping faces flicker: nudge the smaller part 0.1 studs.
 	local moved = ZFight.fix(world)
 	if moved > 0 then
@@ -770,8 +777,17 @@ function WorldBuilder.build()
 	-- The voxel ground last (after ZFight: its tiles only touch edge to
 	-- edge, and thousands of coplanar tops would make ZFight's per-plane
 	-- pair test slow). Lives in workspace.World.Ground.
+	local tZFight = os.clock()
 	local groundParts = WorldKit.flushGround()
+	local tGround = os.clock()
 	print(("[WorldBuilder] voxel ground: %d parts"):format(groundParts))
+
+	-- Perf flags (CanTouch/CanQuery on decor, Atomic streaming for stations,
+	-- pads, gates and boards); looks and gameplay unchanged.
+	WorldKit.tidy(world)
+	local tEnd = os.clock()
+	print(("[WorldBuilder] built in %.2fs (hub %.2f, zones %.2f, ZFight %.2f, ground %.2f, tidy %.2f)"):format(
+		tEnd - t0, tHub - t0, tZones - tHub, tZFight - tZones, tGround - tZFight, tEnd - tGround))
 end
 
 WorldBuilder.build()

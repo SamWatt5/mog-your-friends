@@ -60,20 +60,21 @@ local function polar(radius: number, degrees: number, y: number): Vector3
 end
 
 local function setupLighting()
-	-- Bright, sunny early afternoon: warm sun, soft blue haze, clean colours.
+	-- Bright, sunny early afternoon: warm sun, light haze, clean colours.
+	-- Kept fairly dark on purpose: brighter ambient/haze looked washed out.
 	-- Zones tween away from this on the client (client/World/ZoneClient) and
 	-- back to whatever is set here when the player returns.
 	Lighting.ClockTime = 13.6
 	Lighting.GeographicLatitude = 28
-	Lighting.Brightness = 2.3
-	Lighting.Ambient = Color3.fromRGB(112, 112, 124)
-	Lighting.OutdoorAmbient = Color3.fromRGB(168, 168, 180)
+	Lighting.Brightness = 2
+	Lighting.Ambient = Color3.fromRGB(75, 75, 85)
+	Lighting.OutdoorAmbient = Color3.fromRGB(115, 115, 125)
 	Lighting.ColorShift_Top = Color3.fromRGB(255, 238, 212)
 	Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
 	Lighting.EnvironmentDiffuseScale = 1
 	Lighting.EnvironmentSpecularScale = 1
 	Lighting.GlobalShadows = true
-	Lighting.ExposureCompensation = -0.3
+	Lighting.ExposureCompensation = -0.5
 
 	for _, child in Lighting:GetChildren() do
 		if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
@@ -95,12 +96,12 @@ local function setupLighting()
 	sky.Parent = Lighting
 
 	local atmosphere = Instance.new("Atmosphere")
-	atmosphere.Density = 0.24
-	atmosphere.Offset = 0.12
+	atmosphere.Density = 0.28
+	atmosphere.Offset = 0.25
 	atmosphere.Color = Color3.fromRGB(205, 225, 255)
 	atmosphere.Decay = Color3.fromRGB(130, 170, 220)
-	atmosphere.Glare = 0.15
-	atmosphere.Haze = 1
+	atmosphere.Glare = 0
+	atmosphere.Haze = 0.2
 	atmosphere.Parent = Lighting
 
 	local bloom = Instance.new("BloomEffect")
@@ -110,9 +111,9 @@ local function setupLighting()
 	bloom.Parent = Lighting
 
 	local grade = Instance.new("ColorCorrectionEffect")
-	grade.Saturation = 0.12
-	grade.Contrast = 0.06
-	grade.Brightness = 0.02
+	grade.Saturation = 0.15
+	grade.Contrast = 0.15
+	grade.Brightness = 0
 	grade.TintColor = Color3.fromRGB(255, 250, 242)
 	grade.Parent = Lighting
 

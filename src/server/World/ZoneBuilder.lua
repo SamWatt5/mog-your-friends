@@ -1551,9 +1551,13 @@ local function buildSummit(folder: Folder, zone)
 		end
 	end
 
-	-- Giant jawline busts flanking the throne, carved in ice.
-	ModelLoader.placeDecor("mewing", CFrame.lookAt(polar(c, 30, -60, c.Y), Vector3.new(c.X, c.Y, c.Z + 60)), 22, folder, Color3.fromRGB(205, 228, 250))
-	ModelLoader.placeDecor("mewing", CFrame.lookAt(polar(c, 30, -120, c.Y), Vector3.new(c.X, c.Y, c.Z + 60)), 22, folder, Color3.fromRGB(205, 228, 250))
+	-- Giant jawline busts carved in ice, standing behind the station arc
+	-- (stations sit at radius 46, -150..-30 deg) so they frame the back of
+	-- the peak without blocking the walk from the throne to any station.
+	-- Muted blue-grey tint: near-white glowed under the night bloom.
+	local bustTint = Color3.fromRGB(120, 142, 176)
+	ModelLoader.placeDecor("mewing", CFrame.lookAt(polar(c, 70, -105, c.Y), Vector3.new(c.X, c.Y, c.Z + 60)), 22, folder, bustTint)
+	ModelLoader.placeDecor("mewing", CFrame.lookAt(polar(c, 70, -75, c.Y), Vector3.new(c.X, c.Y, c.Z + 60)), 22, folder, bustTint)
 
 	local signs = {
 		{ "THE GRINDSET NEVER SLEEPS", "and neither do you", 200, 90 },

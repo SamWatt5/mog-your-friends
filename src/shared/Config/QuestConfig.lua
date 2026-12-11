@@ -124,14 +124,13 @@ QuestConfig.pool = {
 } :: { QuestDef }
 
 -- Area quests. Rewards climb with the area: plaza pays Clout, the Gym
--- District hands out Gym Rat Capsules, the Spa Sigma Capsules and the
--- Summit's hardest quest a Mogger Capsule.
+-- District hands out Gym Rat Capsules, the Spa and Summit Sigma Capsules.
+-- (The Summit Mog quest used to give a Mogger Capsule daily: too generous.)
 local function clout(amount: number, seconds: number): RewardConfig.Reward
 	return { kind = "clout", amount = amount, incomeSeconds = seconds, label = "Clout" }
 end
 local GYM_CAPSULE: RewardConfig.Reward = { kind = "capsule", capsuleId = "Gym", label = "Gym Rat Capsule" }
 local SIGMA_CAPSULE: RewardConfig.Reward = { kind = "capsule", capsuleId = "Sigma", label = "Sigma Capsule" }
-local MOGGER_CAPSULE: RewardConfig.Reward = { kind = "capsule", capsuleId = "Mogger", label = "Mogger Capsule" }
 
 QuestConfig.areaPool = {
 	-- Looksmax Plaza (x1)
@@ -158,7 +157,7 @@ QuestConfig.areaPool = {
 	{ id = "summit_visit", zone = "summit", kind = "visit", text = "Visit the Sigma Summit", target = 1, reward = clout(800, 120) },
 	{ id = "summit_tasks", zone = "summit", kind = "task", text = "Do {n} Sigma Summit tasks", target = 12, reward = SIGMA_CAPSULE },
 	{ id = "summit_perfect", zone = "summit", kind = "task", grade = "Perfect", text = "Get {n} PERFECTs on the Summit", target = 5, reward = clout(2000, 360) },
-	{ id = "summit_mog", zone = "summit", kind = "zoneMog", text = "Earn {n} Mog in the Sigma Summit", target = 6000, mogIncomeSeconds = 1500, reward = MOGGER_CAPSULE },
+	{ id = "summit_mog", zone = "summit", kind = "zoneMog", text = "Earn {n} Mog in the Sigma Summit", target = 6000, mogIncomeSeconds = 1500, reward = SIGMA_CAPSULE },
 	{ id = "summit_hatch", zone = "summit", kind = "capsule", capsuleId = "Sigma", text = "Hatch a Sigma Capsule", target = 1, reward = clout(3000, 360) },
 } :: { QuestDef }
 

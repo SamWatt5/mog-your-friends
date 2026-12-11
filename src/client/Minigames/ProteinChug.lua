@@ -468,12 +468,12 @@ function ProteinChug.run(ctx): number
 		if outcome == "overflow" then
 			level.Size = UDim2.fromScale(1, 1)
 			level.BackgroundColor3 = Color3.fromRGB(150, 200, 90)
-			face.Text = "🤢"
+			face.Text = "😵"
 			Sound.play("error")
 			ctx.shake(14, 0.4)
 			ctx.flash(Color3.fromRGB(150, 220, 90), 0.4)
 			ctx.burst(UDim2.fromScale(0.8, gaugeTop), SHAKE_FOAM, 16)
-			ctx.feedback("BURP! 🤮", Color3.fromRGB(170, 240, 100), feedbackPos, 46)
+			ctx.feedback("BURP!", Color3.fromRGB(170, 240, 100), feedbackPos, 46)
 		elseif outcome == "timeout" then
 			face.Text = "😴"
 			Sound.play("error")

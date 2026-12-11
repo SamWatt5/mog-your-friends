@@ -196,8 +196,10 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 	local cooldownToken = 0
 
 	local function startCooldown(seconds: number)
+		-- Record first so a card rebuilt after an area swap picks it up.
+		cooldownEnds[taskId] = os.clock() + seconds
 		if not card.Parent then
-			return -- card was swapped out (area change); cooldownEnds keeps the time
+			return -- card was swapped out (area change)
 		end
 		cooldownToken += 1
 		local token = cooldownToken

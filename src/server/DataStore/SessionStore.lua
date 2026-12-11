@@ -67,7 +67,6 @@ function SessionStore.isAccessError(message: any): boolean
 	return string.find(text, "forbidden", 1, true) ~= nil
 		or string.find(text, "not allowed", 1, true) ~= nil
 		or string.find(text, "api access", 1, true) ~= nil
-		or string.find(text, "api services", 1, true) ~= nil
 		or string.find(text, "publish", 1, true) ~= nil
 		or string.find(text, "403", 1, true) ~= nil
 end
@@ -155,7 +154,9 @@ function SessionStore:_request(requestType, attempts: number, fn)
 			return true, result, nil, false
 		end
 		lastErr = result
-		if SessionStore.isAccessError(result) then
+		-- Only Studio can lack API access; on live servers every error
+		-- (incl. transient 5xx ones) gets the full backoff.
+		if self.isStudio and SessionStore.isAccessError(result) then
 			return false, nil, lastErr, true
 		end
 		if attempt < attempts then

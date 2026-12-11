@@ -78,7 +78,18 @@ function ReceiptService.makeProcessor(api)
 				return
 			end
 
-			handler(player)
+			-- Record the purchase even if the handler throws partway: its grant
+			-- (e.g. Clout) usually lands before a later side effect errors, and
+			-- the next autosave would persist it, so a redelivery must not
+			-- grant again.
+			local handlerOk, handlerErr = pcall(handler, player)
+			if not handlerOk then
+				warn(("[ReceiptService] handler for product %s errored (receipt %s kept as granted): %s"):format(
+					tostring(receiptInfo.ProductId),
+					purchaseId,
+					tostring(handlerErr)
+				))
+			end
 
 			table.insert(ids, purchaseId)
 			while #ids > MAX_TRACKED_RECEIPTS do

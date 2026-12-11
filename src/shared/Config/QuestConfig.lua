@@ -263,7 +263,17 @@ function QuestConfig.pickAreaForDay(day: number, unlocked: { [string]: boolean }
 	end
 	local function take(zoneId: string, allowVisit: boolean): boolean
 		for _, def in shuffled(byZone[zoneId] or {}, rng) do
-			if (allowVisit or def.kind ~= "visit") and not usedKeys[key(def)] then
+			-- Never pair a "hatch capsule X" quest with a quest that rewards
+			-- capsule X: claiming one would complete the other for free.
+			local clash = false
+			for _, other in picked do
+				local otherReward = other.reward and other.reward.capsuleId
+				local myReward = def.reward and def.reward.capsuleId
+				if (def.capsuleId and def.capsuleId == otherReward) or (other.capsuleId and other.capsuleId == myReward) then
+					clash = true
+				end
+			end
+			if (allowVisit or def.kind ~= "visit") and not usedKeys[key(def)] and not clash then
 				table.insert(picked, def)
 				usedKeys[key(def)] = true
 				return true

@@ -76,7 +76,8 @@ end)
 local sessions = SessionStore.new({
 	store = if storeOk then storeOrErr else nil,
 	defaults = DEFAULT_DATA,
-	jobId = if game.JobId ~= "" then game.JobId else "studio",
+	-- Studio servers all have JobId "": add a GUID so two test servers don't share a lock id.
+	jobId = if game.JobId ~= "" then game.JobId else "studio-" .. game:GetService("HttpService"):GenerateGUID(false),
 	isStudio = isStudio,
 	keyPrefix = "Player_",
 	-- Studio: a stale lock from a crashed playtest shouldn't stall testing.
@@ -105,6 +106,8 @@ local function kick(player: Player, message: string)
 	end
 end
 
+local callbacksFired: { [Player]: boolean } = {}
+
 function PlayerDataStore.load(player: Player)
 	local data, status = sessions:load(player.UserId, function()
 		return isHere(player)
@@ -122,6 +125,12 @@ function PlayerDataStore.load(player: Player)
 		return nil
 	end
 
+	-- load() can run twice for one player (PlayerAdded + the startup sweep);
+	-- callbacks such as offline earnings must only fire once per session.
+	if callbacksFired[player] then
+		return data
+	end
+	callbacksFired[player] = true
 	for _, callback in loadedCallbacks do
 		task.spawn(callback, player, data)
 	end
@@ -196,6 +205,7 @@ Players.PlayerRemoving:Connect(function(player)
 	-- Deferred so other services' PlayerRemoving handlers finish their last
 	-- writes into the data table before it's snapshotted.
 	task.defer(PlayerDataStore.release, player)
+	callbacksFired[player] = nil
 end)
 
 -- Autosave: one pass every AUTOSAVE_INTERVAL, spread evenly across players

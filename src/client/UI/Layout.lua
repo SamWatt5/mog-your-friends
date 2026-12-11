@@ -233,7 +233,8 @@ function Layout.compute(
 		local barTop = H - margin - 120 * tScale
 		local barLeft = W / 2 - barW * tScale / 2
 		if barLeft < leftEdge + 6 or W - barLeft > rightEdge - 6 then
-			menu, side = columns(zoneTop, barTop - 8)
+			-- Keep the touch-control reservation (thumbstick/jump) too.
+			menu, side = columns(zoneTop, math.min(zoneBottom, barTop - 8))
 		end
 	end
 	local barH = 120 * tScale

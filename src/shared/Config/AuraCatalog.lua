@@ -96,7 +96,7 @@ local AuraCatalog: { [string]: AuraDef } = {
 	-- Epic
 	gyatt_wings = {
 		id = "gyatt_wings",
-		name = "Gyatt Wings",
+		name = "Goated Wings", -- id kept as gyatt_wings for save compat
 		rarity = "Epic",
 		effect = { stat = "battleHitWindow", baseValue = 0.09 },
 		particle = SPARKLE,

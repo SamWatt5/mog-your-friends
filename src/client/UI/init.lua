@@ -47,6 +47,8 @@ local UI = {}
 function UI.init()
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
+	-- The HUD/TaskBar are laid out for landscape; portrait squashes them onto the touch controls.
+	playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "MogUI"

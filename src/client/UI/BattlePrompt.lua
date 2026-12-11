@@ -13,6 +13,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Sound = require(script.Parent.Parent.Sound)
 local Effects = require(script.Parent.Effects)
+local Kit = require(script.Parent.Kit)
 local TaskAnimator = require(script.Parent.Parent.Animations.TaskAnimator)
 
 local battleGoRemote = Net.get("BattleGo")
@@ -57,15 +58,31 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	end
 	-- Soft glow + turning sunburst behind the words.
 	local goCenter = UDim2.new(0.5, 0, 0.4, 50)
-	Effects.sunburst(flash, goCenter, {
+	-- Spun only while the prompt is up (an endless tween would keep running
+	-- on the hidden frame for the whole session).
+	local sunburst = Effects.sunburst(flash, goCenter, {
 		count = 6,
 		width = 120,
 		length = 1400,
 		zIndex = 100,
 		color = Color3.fromRGB(255, 200, 245),
 		transparency = 0.45,
-		spin = 45,
+		spin = 0,
 	})
+	local sunburstTween: Tween? = nil
+	local function spinSunburst(on: boolean)
+		if sunburstTween then
+			sunburstTween:Cancel()
+			sunburstTween = nil
+		end
+		if on then
+			sunburst.Rotation = 0
+			sunburstTween = TweenService:Create(sunburst, TweenInfo.new(8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {
+				Rotation = 360,
+			})
+			sunburstTween:Play()
+		end
+	end
 	Effects.vfxImage("glow", {
 		Name = "GoGlow",
 		Size = UDim2.fromOffset(1100, 520),
@@ -83,8 +100,12 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	goLabel.BackgroundTransparency = 1
 	goLabel.Font = UITheme.Fonts.Display
 	goLabel.TextSize = 88
+	goLabel.TextScaled = true -- fits portrait phones; capped at the desktop size
+	local goSizeCap = Instance.new("UITextSizeConstraint")
+	goSizeCap.MaxTextSize = 88
+	goSizeCap.Parent = goLabel
 	goLabel.TextColor3 = UITheme.Colors.Magenta
-	goLabel.Text = "CLICK NOW"
+	goLabel.Text = "CLICK NOW" -- "TAP NOW" on touch (set on each BattleGo)
 	goLabel.ZIndex = 101
 	goLabel.Parent = flash
 	local goStroke = Instance.new("UIStroke")
@@ -96,10 +117,16 @@ function BattlePrompt.init(screenGui: ScreenGui)
 
 	local banner = Instance.new("TextLabel")
 	banner.Name = "ResultBanner"
-	banner.Size = UDim2.new(0, 540, 0, 70)
-	banner.Position = UDim2.new(0.5, -270, 0.1, 0)
+	-- 540px on desktop, shrinks to the screen width on phones.
+	banner.Size = UDim2.new(0.92, 0, 0, 70)
+	banner.AnchorPoint = Vector2.new(0.5, 0)
+	banner.Position = UDim2.new(0.5, 0, 0.1, 0)
 	banner.Font = UITheme.Fonts.Display
 	banner.TextSize = 28
+	banner.TextWrapped = true
+	local bannerWidthCap = Instance.new("UISizeConstraint")
+	bannerWidthCap.MaxSize = Vector2.new(540, math.huge)
+	bannerWidthCap.Parent = banner
 	banner.TextColor3 = UITheme.Colors.TextPrimary
 	banner.Visible = false
 	banner.ZIndex = 100
@@ -115,6 +142,7 @@ function BattlePrompt.init(screenGui: ScreenGui)
 		end
 		awaitingInput = false
 		flash.Visible = false
+		spinSunburst(false)
 		if inputConnection then
 			inputConnection:Disconnect()
 			inputConnection = nil
@@ -124,10 +152,15 @@ function BattlePrompt.init(screenGui: ScreenGui)
 	battleGoRemote.OnClientEvent:Connect(function()
 		awaitingInput = true
 		flash.Visible = true
+		goLabel.Text = Kit.pressWord(true) .. " NOW"
+		spinSunburst(true)
 		-- Short soft pop of light (white -> magenta), not a solid white screen.
 		Effects.softFlash(flash, UITheme.Colors.Magenta, { peak = 0.1, white = true, duration = 0.35, center = goCenter, zIndex = 100 })
 		goScale.Scale = 0.4
 		TweenService:Create(goScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		if inputConnection then
+			inputConnection:Disconnect()
+		end
 		inputConnection = UserInputService.InputBegan:Connect(hideFlash)
 	end)
 

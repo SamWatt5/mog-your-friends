@@ -196,6 +196,9 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 	local cooldownToken = 0
 
 	local function startCooldown(seconds: number)
+		if not card.Parent then
+			return -- card was swapped out (area change); cooldownEnds keeps the time
+		end
 		cooldownToken += 1
 		local token = cooldownToken
 		readyAt = os.clock() + seconds
@@ -205,7 +208,7 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 			Size = UDim2.fromScale(1, 0),
 		}):Play()
 		task.spawn(function()
-			while os.clock() < readyAt and token == cooldownToken do
+			while os.clock() < readyAt and token == cooldownToken and card.Parent do
 				timer.Text = tostring(math.ceil(readyAt - os.clock()))
 				task.wait(0.2)
 			end
@@ -265,6 +268,12 @@ local function buildCard(parent: Instance, order: number, taskId: string, icon: 
 		end
 		busy = false
 	end
+
+	-- Area swap destroys the card: stop its cooldown loop (a rebuilt card
+	-- resumes from cooldownEnds).
+	card.Destroying:Connect(function()
+		cooldownToken += 1
+	end)
 
 	card.Activated:Connect(activate)
 	triggers[taskId] = activate

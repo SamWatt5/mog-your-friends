@@ -277,7 +277,7 @@ local function play(eggId: string, results)
 		buildRevealCard(result, index)
 		task.wait(if skipRequested then 0.03 else 0.12)
 	end
-	hint.Text = "Click anywhere to continue"
+	hint.Text = Kit.pressWord() .. " anywhere to continue"
 	phase = "revealed"
 
 	local closed = false
@@ -744,7 +744,7 @@ function PetPanel.init(screenGui: ScreenGui)
 				Kit.label({
 					Size = UDim2.new(1, -76, 0, 14),
 					Position = UDim2.fromOffset(72, 51),
-					Text = "click to unequip",
+					Text = Kit.pressWord():lower() .. " to unequip",
 					TextSize = 11,
 					TextColor3 = UITheme.Colors.TextSecondary,
 					TextXAlignment = Enum.TextXAlignment.Left,

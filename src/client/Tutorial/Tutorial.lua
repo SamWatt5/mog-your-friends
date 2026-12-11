@@ -17,6 +17,7 @@ local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Kit = require(script.Parent.Parent.UI.Kit)
 local Effects = require(script.Parent.Parent.UI.Effects)
+local Layout = require(script.Parent.Parent.UI.Layout)
 local Sound = require(script.Parent.Parent.Sound)
 
 local Tutorial = {}
@@ -60,7 +61,7 @@ UITheme.apply(screenGui)
 
 local card = Kit.new("Frame", {
 	Name = "TutorialCard",
-	Size = UDim2.fromOffset(370, 120),
+	Size = UDim2.fromOffset(370, 120), -- CARD_W x CARD_H; placed by placeCard (Layout)
 	AnchorPoint = Vector2.new(1, 1),
 	Position = UDim2.new(1, -14, 1, -150),
 	Visible = false,
@@ -119,6 +120,44 @@ local skipButton = Kit.button({
 	ZIndex = 3,
 	Parent = card,
 }, UITheme.Tags.DangerButton)
+
+-- Where the card goes. Desktop/tablet: bottom-right above the TaskBar (as
+-- designed). Phones (Layout "compact"): bottom-right would cover the side
+-- menu and sit over the jump button, so it takes the NEXT goal bar's slot
+-- (hidden during the tutorial) between the menu columns, under the HUD,
+-- scaled to fit above the TaskBar; Skip grows to a 44px tap target.
+local CARD_W, CARD_H = 370, 120
+local function placeCard(m: any)
+	if not m then
+		return
+	end
+	if not m.compact then
+		card.AnchorPoint = Vector2.new(1, 1)
+		card.Position = UDim2.new(1, -14, 1, -150)
+		Layout.setScale(card, 1)
+		skipButton.Size = UDim2.fromOffset(74, 28)
+		skipButton.AnchorPoint = Vector2.new(1, 0)
+		skipButton.Position = UDim2.new(1, -10, 0, 8)
+		bodyLabel.Size = UDim2.new(1, -28, 0, 24)
+		return
+	end
+	local left = m.menu.x + m.menu.width + 6
+	local right = m.side.x - m.side.width - 6
+	local top = ((m.band and m.band.bottom) or m.event.bottom) + 6
+	local k = math.min(1, (right - left) / CARD_W, (m.taskBar.top - 6 - top) / CARD_H)
+	k = math.max(k, 0.6)
+	card.AnchorPoint = Vector2.new(0.5, 0)
+	card.Position = UDim2.fromOffset((left + right) / 2, top)
+	Layout.setScale(card, k)
+	local skipH = math.min(56, math.ceil(Layout.TOUCH_MIN / k))
+	-- Skip moves to the bottom-right corner (beside the dots, under the
+	-- short "why" line) so the tall button doesn't cover the title.
+	skipButton.Size = UDim2.fromOffset(84, skipH)
+	skipButton.AnchorPoint = Vector2.new(1, 1)
+	skipButton.Position = UDim2.new(1, -8, 1, -6)
+	bodyLabel.Size = UDim2.new(1, -120, 0, 24)
+end
+Layout.onChanged(placeCard)
 
 local confirmingSkip = false
 skipButton.Activated:Connect(function()

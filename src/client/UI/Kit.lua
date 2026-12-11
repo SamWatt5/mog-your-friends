@@ -125,6 +125,14 @@ function Kit.scroll(props: { [string]: any }): ScrollingFrame
 	return Kit.new("ScrollingFrame", props)
 end
 
+-- "Tap" on touch screens, "Click" otherwise (UserInputService.PreferredInput,
+-- per Roblox guidance; not TouchEnabled). `upper` -> "TAP"/"CLICK".
+function Kit.pressWord(upper: boolean?): string
+	local touch = game:GetService("UserInputService").PreferredInput == Enum.PreferredInput.Touch
+	local word = if touch then "Tap" else "Click"
+	return if upper then string.upper(word) else word
+end
+
 function Kit.clear(container: Instance)
 	for _, child in container:GetChildren() do
 		if child:IsA("GuiObject") then

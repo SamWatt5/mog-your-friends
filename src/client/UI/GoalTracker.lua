@@ -10,6 +10,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net)
 local Format = require(ReplicatedStorage.Shared.Format)
@@ -272,6 +273,7 @@ function GoalTracker.init(screenGui: ScreenGui)
 		Text = "",
 		TextSize = 15,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = root,
 	}, UITheme.Tags.SubtleLabel)
 	local barBack, setBar = Kit.progressBar({
@@ -279,7 +281,28 @@ function GoalTracker.init(screenGui: ScreenGui)
 		Position = UDim2.fromOffset(10, 60),
 		Parent = root,
 	}, UITheme.Colors.Magenta)
-	local _ = barBack
+
+	-- Touch / small screens: the action button grows to the panel's full
+	-- height (>= 44px tap target after scaling) and the progress line stops
+	-- short of it; its text is raised so it stays >= 12px.
+	local function applyTouchLayout()
+		local k = scale.Scale
+		local tallButton = UserInputService.PreferredInput == Enum.PreferredInput.Touch or k < 0.9
+		local buttonShown = actionButton.Visible
+		if tallButton then
+			actionButton.Size = UDim2.fromOffset(100, math.max(34, math.min(HEIGHT - 8, math.ceil(Layout.TOUCH_MIN / math.max(k, 0.01)))))
+			actionButton.AnchorPoint = Vector2.new(1, 0.5)
+			actionButton.Position = UDim2.new(1, -6, 0.5, 0)
+		else
+			actionButton.Size = UDim2.fromOffset(100, 34)
+			actionButton.AnchorPoint = Vector2.new(1, 0)
+			actionButton.Position = UDim2.new(1, -8, 0, 4)
+		end
+		local inset = if tallButton and buttonShown then -128 else -20
+		progressLabel.Size = UDim2.new(1, inset, 0, 18)
+		progressLabel.TextSize = Layout.textSize(15, k, 18)
+		barBack.Size = UDim2.new(1, inset, 0, 6)
+	end
 
 	local lastText = ""
 	local function refresh()
@@ -310,6 +333,7 @@ function GoalTracker.init(screenGui: ScreenGui)
 		actionButton.Visible = goal.button ~= nil
 		actionButton.Text = goal.button or ""
 		goalLabel.Size = UDim2.new(1, if goal.button then -176 else -80, 0, 30)
+		applyTouchLayout()
 		currentAction = goal.action
 
 		local mog = State.get("mogScore") or 0
@@ -336,12 +360,30 @@ function GoalTracker.init(screenGui: ScreenGui)
 		if not metrics then
 			return
 		end
-		scale.Scale = metrics.hud and metrics.hud.scale or metrics.scale or 1
+		local k = metrics.hud and metrics.hud.scale or metrics.scale or 1
+		local centerX = nil
+		-- Narrow screens: sit in the gap between the menu columns (the goal
+		-- sticker hangs ~36px off the left edge), shrinking only if needed.
+		if metrics.menu and metrics.side and metrics.width then
+			local left = metrics.menu.x + metrics.menu.width + 6
+			local right = metrics.side.x - metrics.side.width - 6
+			local W = metrics.width
+			if W / 2 - (WIDTH / 2 + 36) * k < left or W / 2 + WIDTH / 2 * k > right then
+				local span = right - left
+				if span > 0 then
+					k = math.max(math.min(k, span / (WIDTH + 36)), 0.55)
+					centerX = left + (36 + WIDTH / 2) * k
+				end
+			end
+		end
+		Layout.setScale(root, k) -- keeps BaseScale in sync for Kit.pop
+		applyTouchLayout()
 		local y = (metrics.band and metrics.band.bottom) or (metrics.event and metrics.event.bottom) or 110
-		root.Position = UDim2.new(0.5, 0, 0, y + 6)
+		root.Position = if centerX then UDim2.fromOffset(centerX, y + 6) else UDim2.new(0.5, 0, 0, y + 6)
 	end
 	place(Layout.get())
 	Layout.onChanged(place)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyTouchLayout)
 
 	-- Inputs ---------------------------------------------------------------
 	QuestPanel.onClaimableChanged(function(claimable)

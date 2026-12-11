@@ -30,6 +30,7 @@
 -- inside init), so this file can be loaded on its own to test the math.
 
 local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 
 local Layout = {}
 
@@ -38,6 +39,7 @@ export type Insets = {
 	topbarMinX: number, -- free topbar space starts here (Roblox buttons left of it)
 	topbarMaxX: number, -- ... and ends here
 	bottom: number?, -- extra bottom margin (unused by default)
+	touchControls: number?, -- touch: height of Roblox's thumbstick/jump zone in the bottom corners
 }
 
 export type Column = {
@@ -181,9 +183,12 @@ function Layout.compute(
 		} :: Column
 	end
 
-	-- Columns live below the topbar (Roblox's buttons sit in its corners).
+	-- Columns live below the topbar (Roblox's buttons sit in its corners)
+	-- and, on touch screens, above the thumbstick (bottom-left) and jump
+	-- button (bottom-right) -- the TaskBar sits between those, so it keeps
+	-- the bottom edge.
 	local zoneTop = T + 6
-	local zoneBottom = H - EDGE
+	local zoneBottom = H - EDGE - (ins.touchControls or 0)
 	local menu, side = columns(zoneTop, zoneBottom)
 
 	-- HUD: centred in the topbar band between Roblox's buttons, and narrow
@@ -253,7 +258,7 @@ function Layout.compute(
 		height = H,
 		scale = s,
 		compact = compact,
-		insets = { topbarHeight = T, topbarMinX = minX, topbarMaxX = maxX, bottom = ins.bottom },
+		insets = { topbarHeight = T, topbarMinX = minX, topbarMaxX = maxX, bottom = ins.bottom, touchControls = ins.touchControls },
 		hud = { scale = hudScale, y = hudY, bottom = hudBottom, left = hudLeft, right = hudRight },
 		event = { scale = hudScale, y = eventY, bottom = eventBottom },
 		band = { scale = hudScale, y = bandY, bottom = bandBottom },
@@ -327,7 +332,14 @@ local function readInsets(screenGui: ScreenGui, width: number): Insets
 			minX = 120 -- Roblox menu + chat buttons (unknown exactly without TopbarInset)
 		end
 	end
-	return { topbarHeight = T, topbarMinX = minX, topbarMaxX = maxX }
+	-- Roblox's touch controls: thumbstick bottom-left, jump bottom-right,
+	-- ~90px tall on phones (shorter side <= 500px), ~210px on tablets.
+	local touchControls = nil
+	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+		local size = screenGui.AbsoluteSize
+		touchControls = if math.min(size.X, size.Y) <= 500 then 90 else 200
+	end
+	return { topbarHeight = T, topbarMinX = minX, topbarMaxX = maxX, touchControls = touchControls }
 end
 
 -- Scales a container through its UIScale, keeping the BaseScale attribute in
@@ -517,6 +529,7 @@ function Layout.init(screenGui: ScreenGui)
 	pcall(function()
 		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(schedule)
 	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(schedule)
 	-- Menu entries added later (e.g. a new panel button) re-flow the grid.
 	for _, name in { "Menu", "SideMenu", "TaskBar" } do
 		local node = screenGui:FindFirstChild(name)

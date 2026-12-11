@@ -183,39 +183,59 @@ function HUD.init(screenGui: ScreenGui)
 	-- per-second rate) gets a silent number bump so it feels like money
 	-- printing; bigger gains (rewards, sales) bounce the number harder with
 	-- a tick, throttled in Sound. Spending dips the number.
-	local incomeRate, mogRate = 0, 0
-	State.observe("income", function(income)
-		if type(income) == "table" then
-			incomeRate = if type(income.clout) == "number" then income.clout else 0
-			mogRate = if type(income.mog) == "number" then income.mog else 0
-		end
-	end)
-	local lastClout = nil
+	-- The server only re-sends the rate every few seconds (and the tick that
+	-- carries it arrives after that tick's CloutUpdated), so a boost/equip
+	-- that raises income would make every passive tick look like a "big
+	-- gain" until the refresh. Read the rate at check time, one frame later
+	-- (so an IncomeUpdated from the same tick lands first), and also treat a
+	-- gain equal to the previous one as steady passive income.
+	local function currentRate(key: string): number
+		local income = State.get("income")
+		local rate = if type(income) == "table" then income[key] else nil
+		return if type(rate) == "number" then rate else 0
+	end
+	-- Same gain as the previous one, about a farm tick (1s) later.
+	local function isSteady(delta: number, previous: number?, since: number): boolean
+		return previous ~= nil
+			and previous > 0
+			and since > 0.6
+			and since < 1.6
+			and math.abs(delta - previous) <= previous * 0.05
+	end
+	local lastClout, lastCloutGain, lastCloutAt = nil, nil, 0
 	State.observe("clout", function(clout)
 		if lastClout then
 			local delta = clout - lastClout
-			if delta > math.max(incomeRate * 1.5, 1) then
-				Kit.pop(cloutValue, 1.22, 0.22)
-				Kit.flash(cloutCard, UITheme.Colors.Gold, 0.75)
-				Sound.play("tick")
-			elseif delta > 0 then
-				Kit.pop(cloutValue, 1.08, 0.18)
-			elseif delta < 0 then
-				Kit.pop(cloutValue, 0.85, 0.2)
-			end
+			local previousGain, since = lastCloutGain, os.clock() - lastCloutAt
+			lastCloutGain, lastCloutAt = if delta > 0 then delta else nil, os.clock()
+			task.defer(function()
+				if delta > math.max(currentRate("clout") * 1.5, 1) and not isSteady(delta, previousGain, since) then
+					Kit.pop(cloutValue, 1.22, 0.22)
+					Kit.flash(cloutCard, UITheme.Colors.Gold, 0.75)
+					Sound.play("tick")
+				elseif delta > 0 then
+					Kit.pop(cloutValue, 1.08, 0.18)
+				elseif delta < 0 then
+					Kit.pop(cloutValue, 0.85, 0.2)
+				end
+			end)
 		end
 		lastClout = clout
 	end)
-	local lastMog = nil
+	local lastMog, lastMogGain, lastMogAt = nil, nil, 0
 	State.observe("mogScore", function(mogScore)
 		if lastMog then
 			local delta = mogScore - lastMog
-			if delta > math.max(mogRate * 1.5, 1) then
-				Kit.pop(mogValue, 1.22, 0.22)
-				Sound.play("tick")
-			elseif delta > 0 then
-				Kit.pop(mogValue, 1.08, 0.18)
-			end
+			local previousGain, since = lastMogGain, os.clock() - lastMogAt
+			lastMogGain, lastMogAt = if delta > 0 then delta else nil, os.clock()
+			task.defer(function()
+				if delta > math.max(currentRate("mog") * 1.5, 1) and not isSteady(delta, previousGain, since) then
+					Kit.pop(mogValue, 1.22, 0.22)
+					Sound.play("tick")
+				elseif delta > 0 then
+					Kit.pop(mogValue, 1.08, 0.18)
+				end
+			end)
 		end
 		lastMog = mogScore
 	end)

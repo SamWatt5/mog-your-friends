@@ -104,7 +104,7 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 	local detailLabel = Kit.label({
 		Size = UDim2.new(1, -330, 1, 0),
 		Position = UDim2.fromOffset(12, 0),
-		Text = "Click an Aura to manage it",
+		Text = Kit.pressWord() .. " an Aura to manage it",
 		TextSize = 14,
 		TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -203,7 +203,7 @@ function InventoryPanel.init(_screenGui: ScreenGui)
 
 	local function refreshDetail()
 		if not latest or not selectedId then
-			detailLabel.Text = "Click an Aura to manage it"
+			detailLabel.Text = Kit.pressWord() .. " an Aura to manage it"
 			equipButton.Visible, unequipButton.Visible, sellButton.Visible = false, false, false
 			return
 		end

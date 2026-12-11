@@ -2,7 +2,9 @@
 -- rest), with a pop-in animation and a close button. Panels register an
 -- onOpen callback to refresh their data when shown.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Kit = require(script.Parent.Kit)
@@ -77,13 +79,180 @@ local function chooseReserve(size: Vector2, view: Vector2): (Reserve, number)
 	return normal, fitted
 end
 
+-- Phones (UI/Layout "compact": short landscape screens): shrinking a
+-- 560px-tall panel into a 375px screen leaves 7px text and 25px buttons.
+-- Instead the panel keeps a readable scale and gets *shorter* (and may use
+-- the whole width, covering the side menus -- panels are modal); its
+-- content scrolls. Panels whose content already scrolls (a ScrollingFrame
+-- filling it) just get the shorter frame; the rest are wrapped in a
+-- ScrollingFrame at their design height. Desktop/tablet are untouched.
+local PHONE_EDGE = 8
+local PHONE_MIN_SCALE = 0.86 -- only on screens shorter than PHONE_REF_HEIGHT
+local PHONE_REF_HEIGHT = 360 -- phones this tall or taller show panels at 1:1 (44px buttons stay 44px)
+local MIN_TEXT = 12 -- px; phone-mode panels raise smaller (non-scaled) text to this
+
+-- Phone mode: raise small fixed-size text to MIN_TEXT effective px. The
+-- original size is kept in a BaseTextSize attribute and restored when the
+-- panel leaves phone mode (rotation / window resize).
+local function bumpText(gui: Instance, k: number?)
+	if not (gui:IsA("TextLabel") or gui:IsA("TextButton") or gui:IsA("TextBox")) then
+		return
+	end
+	local label = gui :: TextLabel
+	if label.TextScaled then
+		return
+	end
+	local base = label:GetAttribute("BaseTextSize")
+	if k then
+		local floor = math.ceil(MIN_TEXT / k)
+		if base == nil and label.TextSize < floor then
+			label:SetAttribute("BaseTextSize", label.TextSize)
+			label.TextSize = floor
+		elseif type(base) == "number" then
+			label.TextSize = math.max(base, floor)
+		end
+	elseif type(base) == "number" then
+		label.TextSize = base
+		label:SetAttribute("BaseTextSize", nil)
+	end
+end
+
+-- Content that scrolls by itself: a stretched ScrollingFrame (directly or in
+-- a stretched page) that still gets a usable height (>= MIN_SCROLL_VIEW
+-- design px) when the content is only `contentHeight` tall. Otherwise the
+-- whole content is wrapped (e.g. Auras: grid above a fixed detail bar).
+local MIN_SCROLL_VIEW = 130
+local function selfScrolling(content: Frame, contentHeight: number): boolean
+	local function heightOf(gui: GuiObject): number?
+		if gui == content then
+			return contentHeight
+		end
+		local parent = gui.Parent
+		if not (parent and parent:IsA("GuiObject")) then
+			return nil
+		end
+		local ph = heightOf(parent)
+		return ph and ph * gui.Size.Y.Scale + gui.Size.Y.Offset
+	end
+	local found = false
+	for _, d in content:GetDescendants() do
+		if d:IsA("ScrollingFrame") and d.Size.Y.Scale >= 0.99 then
+			local parent = d.Parent
+			if parent == content or (parent and parent.Parent == content and (parent :: GuiObject).Size.Y.Scale >= 0.99) then
+				local h = heightOf(d)
+				if h and h < MIN_SCROLL_VIEW then
+					return false
+				end
+				found = true
+			end
+		end
+	end
+	return found
+end
+
+-- Wraps/unwraps the content in a ScrollingFrame for phone mode.
+local function setContentScroll(frame: Frame, designContentHeight: number, on: boolean)
+	local content = frame:FindFirstChild("Content") :: Frame?
+	local wrap = frame:FindFirstChild("PhoneScroll") :: ScrollingFrame?
+	if on then
+		if not wrap then
+			wrap = Kit.new("ScrollingFrame", {
+				Name = "PhoneScroll",
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ScrollBarThickness = 6,
+				ScrollingDirection = Enum.ScrollingDirection.Y,
+				ElasticBehavior = Enum.ElasticBehavior.Never,
+				ZIndex = 21,
+				Parent = frame,
+			}) :: ScrollingFrame
+		end
+		local w = wrap :: ScrollingFrame
+		if content and content.Parent ~= w then
+			w.Size = content.Size
+			w.Position = content.Position
+			content.Parent = w
+		end
+		if content then
+			content.Position = UDim2.new()
+			content.Size = UDim2.new(1, -8, 0, designContentHeight)
+		end
+		w.CanvasSize = UDim2.fromOffset(0, designContentHeight)
+	elseif wrap then
+		if content then
+			content.Parent = frame
+			content.Size = wrap.Size
+			content.Position = wrap.Position
+		end
+		wrap:Destroy()
+	end
+end
+
+-- Phone-mode fit: (scale, design width, design height, centre x, top) or nil.
+local function phoneFit(size: Vector2, view: Vector2): (number?, number, number, number, number)
+	if not (layout and layout.compact) then
+		return nil, 0, 0, 0, 0
+	end
+	local insets = layout.insets
+	local k = math.clamp(view.Y / PHONE_REF_HEIGHT, PHONE_MIN_SCALE, 1)
+	-- Below Roblox's topbar buttons when the panel reaches them.
+	local width = math.min(size.X, (view.X - 2 * PHONE_EDGE) / k)
+	local top = PHONE_EDGE
+	if view.X / 2 - width * k / 2 < insets.topbarMinX + 4 or view.X / 2 + width * k / 2 > insets.topbarMaxX - 4 then
+		top = math.max(PHONE_EDGE, layout.panels.compactBelowTopbar)
+	end
+	local freeHeight = view.Y - top - PHONE_EDGE
+	local height = math.min(size.Y, freeHeight / k - HEADER_OVERHANG)
+	-- Very narrow (portrait): drop the scale rather than squash the width.
+	if width < size.X * 0.7 then
+		k = math.max(MIN_SCALE, (view.X - 2 * PHONE_EDGE) / (size.X * 0.7))
+		width = math.min(size.X, (view.X - 2 * PHONE_EDGE) / k)
+		height = math.min(size.Y, freeHeight / k - HEADER_OVERHANG)
+	end
+	return k, width, height, view.X / 2, top
+end
+
 -- Scales a panel down (never up) to fit the free area of the screen, and
 -- re-fits whenever the window resizes / UI/Layout re-runs.
 local function fitToScreen(frame: Frame, size: Vector2)
 	local scale = Kit.new("UIScale", { Parent = frame })
+	local phoneScale: number? = nil -- set while in phone mode
+	-- Rows/cells built later (on open, on data) get the text floor too.
+	frame.DescendantAdded:Connect(function(d)
+		if phoneScale then
+			task.defer(bumpText, d, phoneScale)
+		end
+	end)
+	local function setPhoneScale(k: number?)
+		if k == phoneScale then
+			return
+		end
+		phoneScale = k
+		for _, d in frame:GetDescendants() do
+			bumpText(d, k)
+		end
+	end
 	local function fit()
 		local view = screenSize()
 		local reserve, fitted = chooseReserve(size, view)
+		if fitted < COMPACT_BELOW then
+			local k, width, height, centerX, top = phoneFit(size, view)
+			if k then
+				local content = frame:FindFirstChild("Content") :: Frame?
+				local scrollsItself = content ~= nil and selfScrolling(content, height - 62)
+				frame.Size = UDim2.fromOffset(width, height)
+				setContentScroll(frame, size.Y - 62, not scrollsItself and height < size.Y - 1)
+				scale.Scale = k
+				frame:SetAttribute("BaseScale", k)
+				setPhoneScale(k)
+				-- Ribbon top (HEADER_OVERHANG above the frame) sits at `top`.
+				frame.Position = UDim2.fromOffset(centerX, top + (HEADER_OVERHANG + height / 2) * k)
+				return
+			end
+		end
+		frame.Size = UDim2.fromOffset(size.X, size.Y)
+		setContentScroll(frame, size.Y - 62, false)
+		setPhoneScale(nil)
 		fitted = math.clamp(fitted, MIN_SCALE, 1)
 		scale.Scale = fitted
 		frame:SetAttribute("BaseScale", fitted) -- Kit.pop animates back to this
@@ -221,6 +390,23 @@ local function shown(entry: PanelEntry): boolean
 	return entry.frame.Visible and entry.closing == 0
 end
 
+-- While a panel is open on a phone/tablet, hide Roblox's thumbstick and
+-- jump button: the panel covers most of the screen and the jump button
+-- would sit on top of its bottom-right buttons. Only restores what we hid.
+local hidTouchControls = false
+local function syncTouchControls()
+	local open = Panels.anyOpen()
+	if open and not hidTouchControls and UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+		if GuiService.TouchControlsEnabled then
+			hidTouchControls = true
+			GuiService.TouchControlsEnabled = false
+		end
+	elseif not open and hidTouchControls then
+		hidTouchControls = false
+		GuiService.TouchControlsEnabled = true
+	end
+end
+
 local function hide(entry: PanelEntry, animate: boolean)
 	if not shown(entry) then
 		return
@@ -239,6 +425,7 @@ local function hide(entry: PanelEntry, animate: boolean)
 		entry.closing = 0
 		entry.frame.Visible = false
 		Kit.resetScale(entry.frame)
+		syncTouchControls()
 	end)
 end
 
@@ -262,6 +449,7 @@ function Panels.open(name: string)
 	end
 	entry.closing = 0
 	entry.frame.Visible = true
+	syncTouchControls()
 	Kit.pop(entry.frame, 0.6, 0.25)
 	Sound.play("open")
 	if entry.onOpen then

@@ -17,6 +17,7 @@ local Players = game:GetService("Players")
 local Net = require(ReplicatedStorage.Shared.Net)
 local AuraUtil = require(ReplicatedStorage.Shared.AuraUtil)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Kit = require(script.Parent.Kit)
 
 local tradeInviteRemote = Net.get("TradeInvite")
 local requestTradeRemote = Net.get("RequestTrade")
@@ -167,7 +168,7 @@ function TradingPanel.init(screenGui: ScreenGui)
 		return scroll
 	end
 
-	local inventoryScroll = buildColumn("Inventory", 0, "Your Inventory (click to offer)")
+	local inventoryScroll = buildColumn("Inventory", 0, ("Your Inventory (%s to offer)"):format(Kit.pressWord():lower()))
 	local theirOfferScroll = buildColumn("TheirOffer", 0.5, "Their Offer")
 
 	local lockButton = Instance.new("TextButton")
